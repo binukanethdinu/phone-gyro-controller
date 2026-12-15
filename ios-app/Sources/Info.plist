@@ -26,6 +26,8 @@
   <string>Uses gyroscope for ultra-low-latency FPS aiming.</string>
   <key>NSLocalNetworkUsageDescription</key>
   <string>Sends low-latency controller inputs to your PC over USB/LAN.</string>
+  <key>UILaunchScreen</key>
+  <dict/>
   <key>UIRequiresFullScreen</key>
   <true/>
   <key>UIStatusBarHidden</key>

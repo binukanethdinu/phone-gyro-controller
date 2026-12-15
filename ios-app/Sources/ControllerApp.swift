@@ -31,7 +31,7 @@ final class UdpControllerClient: ObservableObject {
     @Published var useXboxMode: Bool = false
     @Published var gyroEnabled: Bool = true
     @Published var touchLookEnabled: Bool = true
-    @Published var gyroSpeed: Double = UserDefaults.standard.object(forKey: "gyro_speed") as? Double ?? 50.0 {
+    @Published var gyroSpeed: Double = UserDefaults.standard.object(forKey: "gyro_speed") as? Double ?? 20.0 {
         didSet { UserDefaults.standard.set(gyroSpeed, forKey: "gyro_speed") }
     }
     @Published var swipeSpeed: Double = UserDefaults.standard.object(forKey: "swipe_speed") as? Double ?? 50.0 {
@@ -208,14 +208,16 @@ final class HudButtonView: UIView {
         layer.cornerRadius = spec.isRect ? 12 : spec.size / 2
 
         titleLbl.text = spec.title
-        titleLbl.font = .boldSystemFont(ofSize: 11)
+        titleLbl.font = .boldSystemFont(ofSize: max(7, min(20, spec.size * 0.18)))
         titleLbl.textColor = .white
         titleLbl.textAlignment = .center
+        titleLbl.isHidden = spec.size < 26
 
         badgeLbl.text = spec.kbTag
-        badgeLbl.font = .boldSystemFont(ofSize: 9)
+        badgeLbl.font = .boldSystemFont(ofSize: max(6, min(14, spec.size * 0.13)))
         badgeLbl.textColor = UIColor(red: 0.58, green: 0.77, blue: 0.99, alpha: 1)
         badgeLbl.textAlignment = .center
+        badgeLbl.isHidden = spec.size < 38
 
         let stack = UIStackView(arrangedSubviews: [titleLbl, badgeLbl])
         stack.axis = .vertical
@@ -253,21 +255,21 @@ final class GamepadCanvasView: UIView {
     private let haptics = UIImpactFeedbackGenerator(style: .light)
 
     private let specs: [HudButtonSpec] = [
-        .init(bit: .rt,    title: "FIRE",    xboxTag: "RT",   kbTag: "LMB",   xPct: 0.11, yPct: 0.22, size: 78, isRect: false, borderColor: .systemRed),
-        .init(bit: .lb,    title: "SKILL 2", xboxTag: "LB",   kbTag: "Q",     xPct: 0.24, yPct: 0.20, size: 56, isRect: false, borderColor: .systemBlue),
-        .init(bit: .l3,    title: "SPRINT",  xboxTag: "L3",   kbTag: "SHIFT", xPct: 0.14, yPct: 0.42, size: 54, isRect: true,  borderColor: .systemBlue),
-        .init(bit: .lt,    title: "AIM",     xboxTag: "LT",   kbTag: "RMB",   xPct: 0.89, yPct: 0.22, size: 74, isRect: false, borderColor: .systemOrange),
-        .init(bit: .a,     title: "JUMP",    xboxTag: "A",    kbTag: "SPACE", xPct: 0.76, yPct: 0.22, size: 60, isRect: false, borderColor: .systemGreen),
-        .init(bit: .b,     title: "CROUCH",  xboxTag: "B",    kbTag: "C",     xPct: 0.90, yPct: 0.50, size: 58, isRect: false, borderColor: .systemRed),
-        .init(bit: .x,     title: "RELOAD",  xboxTag: "X",    kbTag: "R",     xPct: 0.78, yPct: 0.78, size: 58, isRect: false, borderColor: .systemBlue),
-        .init(bit: .y,     title: "WEAPON",  xboxTag: "Y",    kbTag: "E",     xPct: 0.90, yPct: 0.78, size: 58, isRect: false, borderColor: .systemYellow),
-        .init(bit: .rb,    title: "SKILLS",  xboxTag: "RB",   kbTag: "F",     xPct: 0.66, yPct: 0.78, size: 54, isRect: false, borderColor: .systemBlue),
-        .init(bit: .r3,    title: "MARK",    xboxTag: "R3",   kbTag: "V",     xPct: 0.66, yPct: 0.50, size: 50, isRect: true,  borderColor: .systemBlue),
-        .init(bit: .up,    title: "MEDS",    xboxTag: "D-UP", kbTag: "4",     xPct: 0.37, yPct: 0.16, size: 46, isRect: true,  borderColor: .darkGray),
-        .init(bit: .right, title: "THROW",   xboxTag: "D-R",  kbTag: "G",     xPct: 0.46, yPct: 0.16, size: 46, isRect: true,  borderColor: .darkGray),
-        .init(bit: .left,  title: "INSPECT", xboxTag: "D-L",  kbTag: "1",     xPct: 0.55, yPct: 0.16, size: 46, isRect: true,  borderColor: .darkGray),
-        .init(bit: .down,  title: "EMOTE",   xboxTag: "D-DN", kbTag: "2",     xPct: 0.64, yPct: 0.16, size: 46, isRect: true,  borderColor: .darkGray),
-        .init(bit: .start, title: "MENU",    xboxTag: "MENU", kbTag: "ESC",   xPct: 0.50, yPct: 0.88, size: 46, isRect: true,  borderColor: .darkGray),
+        .init(bit: .rt,    title: "FIRE",    xboxTag: "RT",   kbTag: "LMB",   xPct: 0.21, yPct: 0.20, size: 215, isRect: true,  borderColor: .systemRed),
+        .init(bit: .lt,    title: "AIM",     xboxTag: "LT",   kbTag: "RMB",   xPct: 0.75, yPct: 0.21, size: 200, isRect: true,  borderColor: .systemOrange),
+        .init(bit: .a,     title: "JUMP",    xboxTag: "A",    kbTag: "SPACE", xPct: 0.93, yPct: 0.52, size: 165, isRect: false, borderColor: .systemGreen),
+        .init(bit: .b,     title: "CROUCH",  xboxTag: "B",    kbTag: "C",     xPct: 0.81, yPct: 0.83, size: 140, isRect: false, borderColor: .systemRed),
+        .init(bit: .l3,    title: "SPRINT",  xboxTag: "L3",   kbTag: "SHIFT", xPct: 0.16, yPct: 0.53, size: 56,  isRect: true,  borderColor: .systemBlue),
+        .init(bit: .left,  title: "INSPECT", xboxTag: "D-L",  kbTag: "1",     xPct: 0.55, yPct: 0.19, size: 46,  isRect: true,  borderColor: .darkGray),
+        .init(bit: .lb,    title: "SKILL 2", xboxTag: "LB",   kbTag: "Q",     xPct: 0.61, yPct: 0.34, size: 72,  isRect: false, borderColor: .systemBlue),
+        .init(bit: .rb,    title: "SKILLS",  xboxTag: "RB",   kbTag: "F",     xPct: 0.70, yPct: 0.48, size: 62,  isRect: false, borderColor: .systemBlue),
+        .init(bit: .x,     title: "RELOAD",  xboxTag: "X",    kbTag: "R",     xPct: 0.49, yPct: 0.74, size: 52,  isRect: false, borderColor: .systemBlue),
+        .init(bit: .y,     title: "WEAPON",  xboxTag: "Y",    kbTag: "E",     xPct: 0.49, yPct: 0.88, size: 112, isRect: true,  borderColor: .systemYellow),
+        .init(bit: .up,    title: "MEDS",    xboxTag: "D-UP", kbTag: "4",     xPct: 0.37, yPct: 0.86, size: 50,  isRect: true,  borderColor: .darkGray),
+        .init(bit: .right, title: "THROW",   xboxTag: "D-R",  kbTag: "G",     xPct: 0.61, yPct: 0.86, size: 50,  isRect: true,  borderColor: .darkGray),
+        .init(bit: .start, title: "MENU",    xboxTag: "MENU", kbTag: "ESC",   xPct: 0.50, yPct: 0.86, size: 40,  isRect: true,  borderColor: .darkGray),
+        .init(bit: .down,  title: "EMOTE",   xboxTag: "D-DN", kbTag: "2",     xPct: 0.36, yPct: 0.36, size: 16,  isRect: false, borderColor: .darkGray),
+        .init(bit: .r3,    title: "MARK",    xboxTag: "R3",   kbTag: "V",     xPct: 0.40, yPct: 0.31, size: 24,  isRect: false, borderColor: .systemBlue),
     ]
 
     init(client: UdpControllerClient) {
@@ -307,7 +309,7 @@ final class GamepadCanvasView: UIView {
         super.layoutSubviews()
         let w = bounds.width
         let h = bounds.height
-        stickOuter.frame = CGRect(x: w * 0.14 - 76, y: h * 0.72 - 76, width: 152, height: 152)
+        stickOuter.frame = CGRect(x: w * 0.15 - 76, y: h * 0.74 - 76, width: 152, height: 152)
         if stickTouch == nil {
             stickKnob.center = stickOuter.center
             stickKnob.bounds = CGRect(x: 0, y: 0, width: 60, height: 60)
@@ -476,54 +478,54 @@ struct ContentView: View {
             }
         } else {
             ZStack(alignment: .top) {
-                GamepadRepresentable(client: client)
-                    .ignoresSafeArea()
+                VStack(spacing: 0) {
+                    HStack(spacing: 8) {
+                        Circle().fill(Color.green).frame(width: 8, height: 8)
+                        Text("UDP Live").font(.caption2.bold()).foregroundColor(.white).lineLimit(1)
+                        Spacer()
+                        Button(client.useXboxMode ? "Mode: Xbox 360" : "Mode: Mouse+KB") {
+                            client.useXboxMode.toggle()
+                            client.sendModePacket()
+                        }
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(Color.blue.opacity(0.25)).foregroundColor(.white)
+                        .cornerRadius(6).font(.caption2.bold()).lineLimit(1)
 
-                HStack(spacing: 10) {
-                    Circle().fill(Color.green).frame(width: 8, height: 8)
-                    Text("UDP Live").font(.caption.bold()).foregroundColor(.white)
+                        Button(client.gyroEnabled ? "Gyro: ON" : "Gyro: OFF") {
+                            client.gyroEnabled.toggle()
+                        }
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background((client.gyroEnabled ? Color.blue : Color.gray).opacity(0.35)).foregroundColor(.white)
+                        .cornerRadius(6).font(.caption2.bold()).lineLimit(1)
 
-                    Button(client.useXboxMode ? "Mode: Xbox 360" : "Mode: Mouse+KB") {
-                        client.useXboxMode.toggle()
-                        client.sendModePacket()
+                        Button(client.touchLookEnabled ? "Swipe: ON" : "Swipe: OFF") {
+                            client.touchLookEnabled.toggle()
+                        }
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background((client.touchLookEnabled ? Color.blue : Color.gray).opacity(0.35)).foregroundColor(.white)
+                        .cornerRadius(6).font(.caption2.bold()).lineLimit(1)
+
+                        Button("Sens (\(Int(client.gyroSpeed))/\(Int(client.swipeSpeed)))") {
+                            showGyroSpeed.toggle()
+                        }
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background((showGyroSpeed ? Color.orange : Color.blue).opacity(0.35)).foregroundColor(.white)
+                        .cornerRadius(6).font(.caption2.bold()).lineLimit(1)
+
+                        Button("Disconnect") {
+                            client.disconnect()
+                        }
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(Color.red.opacity(0.4)).foregroundColor(.white)
+                        .cornerRadius(6).font(.caption2.bold()).lineLimit(1)
                     }
-                    .buttonStyle(.bordered)
-                    .tint(.blue)
-                    .font(.caption.bold())
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 5)
+                    .background(Color(red: 0.067, green: 0.094, blue: 0.153))
 
-                    Button(client.gyroEnabled ? "Gyro: ON" : "Gyro: OFF") {
-                        client.gyroEnabled.toggle()
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(client.gyroEnabled ? .blue : .gray)
-                    .font(.caption.bold())
-
-                    Button(client.touchLookEnabled ? "Swipe: ON" : "Swipe: OFF") {
-                        client.touchLookEnabled.toggle()
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(client.touchLookEnabled ? .blue : .gray)
-                    .font(.caption.bold())
-
-                    Button("Speed: \(Int(client.gyroSpeed))") {
-                        showGyroSpeed.toggle()
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(showGyroSpeed ? .orange : .blue)
-                    .font(.caption.bold())
-
-                    Button("Disconnect") {
-                        client.disconnect()
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(.red)
-                    .font(.caption.bold())
+                    GamepadRepresentable(client: client)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(Color.black.opacity(0.6))
-                .cornerRadius(10)
-                .padding(.top, 4)
+                .ignoresSafeArea()
 
                 if showGyroSpeed {
                     VStack(spacing: 8) {
