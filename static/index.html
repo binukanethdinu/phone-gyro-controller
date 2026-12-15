@@ -1,0 +1,1338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="GyroPad" />
+  <title>Phone FPS Claw &amp; Gyro Controller</title>
+  <style>
+    :root {
+      --bg: #090d14;
+      --panel: rgba(20, 27, 41, 0.88);
+      --border: #2a3750;
+      --text: #e6edf7;
+      --muted: #8b9bb4;
+      --accent: #3b82f6;
+      --accent-glow: rgba(59, 130, 246, 0.35);
+      --green: #22c55e;
+      --red: #ef4444;
+      --amber: #f59e0b;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      position: fixed;
+      overscroll-behavior: none;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    .app {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      width: 100%;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      background: #111827;
+      border-bottom: 1px solid var(--border);
+      padding: 5px 10px;
+      z-index: 30;
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+
+    .status-group {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--red);
+      box-shadow: 0 0 8px var(--red);
+    }
+    .dot.connected {
+      background: var(--green);
+      box-shadow: 0 0 8px var(--green);
+    }
+
+    .ping-badge {
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: #0b1120;
+      border: 1px solid var(--border);
+      color: var(--green);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .controls-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .pill-btn {
+      background: #1d273b;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 5px 9px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .pill-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      box-shadow: 0 0 10px var(--accent-glow);
+    }
+    .pill-btn.warn {
+      background: var(--amber);
+      color: #090d14;
+      border-color: var(--amber);
+    }
+    .pill-btn.danger {
+      background: #7f1d1d;
+      border-color: #ef4444;
+    }
+
+    .hud-stage {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      overflow: hidden;
+    }
+
+    .look-surface {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      background: radial-gradient(circle at 50% 50%, rgba(59, 130, 246, 0.04) 0%, transparent 75%);
+      z-index: 1;
+    }
+    .look-surface.touching {
+      /* kept static to avoid full-screen GPU repaints on Android */
+    }
+    .look-hint {
+      position: absolute;
+      bottom: 8px;
+      right: 14px;
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      color: rgba(139, 155, 180, 0.45);
+      pointer-events: none;
+    }
+
+    .hud-btn {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      border-radius: 50%;
+      background: var(--panel);
+      border: 2px solid var(--border);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1px;
+      z-index: 10;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+    }
+    .hud-btn.rect { border-radius: 14px; }
+    .hud-btn.pressed {
+      transform: translate(-50%, -50%) scale(0.92);
+      background: rgba(59, 130, 246, 0.35);
+      border-color: var(--accent);
+    }
+    .hud-btn.fire-btn { border-color: #ef4444; }
+    .hud-btn.fire-btn.pressed { background: rgba(239, 68, 68, 0.38); border-color: #f87171; }
+    .hud-btn.ads-btn { border-color: #f59e0b; }
+    .hud-btn.ads-btn.pressed { background: rgba(245, 158, 11, 0.35); }
+
+    .hud-btn .action-lbl {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      pointer-events: none;
+    }
+    .hud-btn .key-badge {
+      font-size: 9px;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.1);
+      color: #93c5fd;
+      pointer-events: none;
+    }
+
+    .editing .hud-btn,
+    .editing .stick-zone {
+      outline: 2px dashed var(--amber);
+      outline-offset: 2px;
+      cursor: move;
+    }
+    .hud-btn.selected {
+      outline: 2px solid var(--green);
+      outline-offset: 3px;
+    }
+
+    .stick-zone {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      width: 152px;
+      height: 152px;
+      border-radius: 50%;
+      background: radial-gradient(circle at center, #182235 0%, rgba(16, 22, 36, 0.85) 100%);
+      border: 2px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 10;
+    }
+    .stick-knob {
+      position: absolute;
+      width: 60px;
+      height: 60px;
+      border-radius: 50%;
+      background: linear-gradient(145deg, #334155, #1e293b);
+      border: 2px solid #475569;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+      pointer-events: none;
+    }
+    .stick-tag {
+      position: absolute;
+      bottom: 8px;
+      font-size: 9px;
+      font-weight: 700;
+      color: var(--muted);
+      pointer-events: none;
+    }
+
+    .edit-bar {
+      position: absolute;
+      bottom: 8px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(17, 24, 39, 0.96);
+      border: 1px solid var(--amber);
+      border-radius: 12px;
+      padding: 7px 10px;
+      display: none;
+      align-items: center;
+      gap: 7px;
+      z-index: 40;
+      font-size: 11px;
+      flex-wrap: wrap;
+      max-width: 96%;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+    }
+    .edit-bar.visible { display: flex; }
+    .edit-bar input, .edit-bar select {
+      background: #1e293b;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 6px;
+      font-size: 11px;
+      touch-action: auto;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    .overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(9, 13, 20, 0.95);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      z-index: 100;
+      padding: 24px;
+      text-align: center;
+    }
+    .overlay.hidden { display: none; }
+
+    .start-btn {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 14px;
+      padding: 16px 28px;
+      font-size: 17px;
+      font-weight: 700;
+      box-shadow: 0 0 24px var(--accent-glow);
+      cursor: pointer;
+    }
+    .overlay p {
+      max-width: 440px;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.5;
+      margin: 0;
+    }
+  </style>
+</head>
+<body>
+  <div id="overlay" class="overlay">
+    <h2 style="margin: 0;">FPS 5-Finger Claw &amp; Gyro Controller</h2>
+    <p>Rotate to landscape. Your custom HUD, buttons, and settings are saved automatically on your PC.</p>
+    <button id="startBtn" class="start-btn">Connect &amp; Enable Gyro</button>
+    <p id="overlayHint" style="font-size: 12px;"></p>
+  </div>
+
+  <div class="app">
+    <div class="topbar">
+      <div class="status-group">
+        <div id="statusDot" class="dot"></div>
+        <span id="statusText">Disconnected</span>
+        <span id="pingBadge" class="ping-badge">-- ms</span>
+        <span id="modeBadge" class="pill-btn" style="padding: 3px 8px;">Mode: ...</span>
+      </div>
+
+      <div class="controls-group">
+        <button id="gyroToggleBtn" class="pill-btn active">Gyro: ON</button>
+        <button id="touchLookBtn" class="pill-btn active">Touch Look: ON</button>
+        <button id="gyroSpeedBtn" class="pill-btn">Sens</button>
+        <button id="editHudBtn" class="pill-btn">Edit HUD</button>
+        <button id="recenterBtn" class="pill-btn">Recenter</button>
+        <button id="fsBtn" class="pill-btn">Full</button>
+      </div>
+    </div>
+
+    <div id="hudStage" class="hud-stage">
+      <div id="lookSurface" class="look-surface">
+        <span class="look-hint">SWIPE ANYWHERE TO TURN</span>
+      </div>
+
+      <div id="stickZone" class="stick-zone" style="left: 14%; top: 68%;">
+        <div id="stickKnob" class="stick-knob"></div>
+        <span class="stick-tag">MOVE</span>
+      </div>
+
+      <div id="gyroSpeedPop" style="display:none; position:absolute; top:10px; left:50%; transform:translateX(-50%); background:#111827; border:1px solid var(--accent); border-radius:12px; padding:10px 14px; z-index:45; width:280px; box-shadow:0 8px 24px rgba(0,0,0,0.6);">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; font-size:12px; font-weight:700;">
+          <span>Gyro Speed: <span id="gyroSpeedVal">50</span></span>
+          <button id="gyroSpeedClose" class="pill-btn" style="padding:3px 8px;">Done</button>
+        </div>
+        <input id="gyroSpeedSlider" type="range" min="0" max="100" step="1" value="50" style="width:100%; touch-action:auto; margin-bottom:8px;" />
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; font-size:12px; font-weight:700;">
+          <span>Swipe Speed: <span id="swipeSpeedVal">50</span></span>
+          <button id="invertGyroYBtn" class="pill-btn active" style="padding:3px 8px;">Invert Y: ON</button>
+        </div>
+        <input id="swipeSpeedSlider" type="range" min="0" max="100" step="1" value="50" style="width:100%; touch-action:auto;" />
+      </div>
+
+      <div id="editBar" class="edit-bar">
+        <button id="addBtn" class="pill-btn active">+ Add Button</button>
+        <label>Label:
+          <input id="labelInput" type="text" placeholder="FIRE" style="width: 68px;" />
+        </label>
+        <label>Key:
+          <input id="keyInput" type="text" placeholder="e.g. e, space, lmb, f1" list="keyPresets" style="width: 82px;" />
+          <datalist id="keyPresets">
+            <option value="lmb"><option value="rmb"><option value="mmb">
+            <option value="space"><option value="shift"><option value="ctrl"><option value="alt">
+            <option value="tab"><option value="esc"><option value="enter">
+            <option value="q"><option value="e"><option value="r"><option value="f">
+            <option value="c"><option value="v"><option value="g"><option value="x"><option value="z">
+            <option value="1"><option value="2"><option value="3"><option value="4">
+            <option value="f1"><option value="f2"><option value="f3"><option value="f4">
+          </datalist>
+        </label>
+        <label>Size (<span id="sizeVal">60</span>px):
+          <input id="sizeSlider" type="range" min="12" max="240" value="60" style="width: 88px;" />
+        </label>
+        <button id="shapeBtn" class="pill-btn">Shape</button>
+        <button id="deleteBtn" class="pill-btn danger">Delete</button>
+        <button id="resetHudBtn" class="pill-btn">Reset</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    ["gesturestart", "gesturechange", "gestureend"].forEach((evt) => {
+      document.addEventListener(evt, (e) => e.preventDefault(), { passive: false });
+    });
+    document.addEventListener("touchmove", (e) => {
+      if (e.target.tagName !== "INPUT" && e.target.tagName !== "SELECT") {
+        e.preventDefault();
+      }
+    }, { passive: false });
+    let lastTouchEnd = 0;
+    document.addEventListener("touchend", (e) => {
+      const now = Date.now();
+      if (now - lastTouchEnd <= 300) e.preventDefault();
+      lastTouchEnd = now;
+    }, { passive: false });
+
+    const overlay = document.getElementById("overlay");
+    const startBtn = document.getElementById("startBtn");
+    const statusDot = document.getElementById("statusDot");
+    const statusText = document.getElementById("statusText");
+    const pingBadge = document.getElementById("pingBadge");
+    const modeBadge = document.getElementById("modeBadge");
+    const gyroToggleBtn = document.getElementById("gyroToggleBtn");
+    const touchLookBtn = document.getElementById("touchLookBtn");
+    const gyroSpeedBtn = document.getElementById("gyroSpeedBtn");
+    const gyroSpeedPop = document.getElementById("gyroSpeedPop");
+    const gyroSpeedSlider = document.getElementById("gyroSpeedSlider");
+    const gyroSpeedVal = document.getElementById("gyroSpeedVal");
+    const gyroSpeedClose = document.getElementById("gyroSpeedClose");
+    const swipeSpeedSlider = document.getElementById("swipeSpeedSlider");
+    const swipeSpeedVal = document.getElementById("swipeSpeedVal");
+    const invertGyroYBtn = document.getElementById("invertGyroYBtn");
+    const editHudBtn = document.getElementById("editHudBtn");
+    const recenterBtn = document.getElementById("recenterBtn");
+    const fsBtn = document.getElementById("fsBtn");
+    const hudStage = document.getElementById("hudStage");
+    const lookSurface = document.getElementById("lookSurface");
+    const stickZone = document.getElementById("stickZone");
+    const stickKnob = document.getElementById("stickKnob");
+    const editBar = document.getElementById("editBar");
+    const addBtn = document.getElementById("addBtn");
+    const labelInput = document.getElementById("labelInput");
+    const keyInput = document.getElementById("keyInput");
+    const sizeSlider = document.getElementById("sizeSlider");
+    const sizeVal = document.getElementById("sizeVal");
+    const shapeBtn = document.getElementById("shapeBtn");
+    const deleteBtn = document.getElementById("deleteBtn");
+    const resetHudBtn = document.getElementById("resetHudBtn");
+
+    const BUTTON_BITS = [
+      "A", "B", "X", "Y",
+      "LB", "RB", "LT", "RT",
+      "BACK", "START",
+      "UP", "DOWN", "LEFT", "RIGHT",
+      "L3", "R3",
+      ...Array.from({ length: 16 }, (_, i) => `C${i + 16}`)
+    ];
+
+    const DEFAULT_HUD = {
+      stick: { x: 15, y: 74, size: 152 },
+      buttons: [
+        { id: "RT",    label: "FIRE",    xbox: "RT",   key: "lmb",   x: 21, y: 20, size: 215, cls: "rect" },
+        { id: "LT",    label: "AIM",     xbox: "LT",   key: "rmb",   x: 75, y: 21, size: 200, cls: "rect" },
+        { id: "A",     label: "JUMP",    xbox: "A",    key: "space", x: 93, y: 52, size: 165, cls: "" },
+        { id: "B",     label: "CROUCH",  xbox: "B",    key: "c",     x: 81, y: 83, size: 140, cls: "" },
+        { id: "L3",    label: "SPRINT",  xbox: "L3",   key: "shift", x: 16, y: 53, size: 56,  cls: "rect" },
+        { id: "LEFT",  label: "INSPECT", xbox: "D-L",  key: "1",     x: 55, y: 19, size: 46,  cls: "rect" },
+        { id: "LB",    label: "SKILL 2", xbox: "LB",   key: "q",     x: 61, y: 34, size: 72,  cls: "" },
+        { id: "RB",    label: "SKILLS",  xbox: "RB",   key: "f",     x: 70, y: 48, size: 62,  cls: "" },
+        { id: "X",     label: "RELOAD",  xbox: "X",    key: "r",     x: 49, y: 74, size: 52,  cls: "" },
+        { id: "Y",     label: "WEAPON",  xbox: "Y",    key: "e",     x: 49, y: 88, size: 112, cls: "rect" },
+        { id: "UP",    label: "MEDS",    xbox: "D-UP", key: "4",     x: 37, y: 86, size: 50,  cls: "rect" },
+        { id: "RIGHT", label: "THROW",   xbox: "D-R",  key: "g",     x: 61, y: 86, size: 50,  cls: "rect" },
+        { id: "START", label: "MENU",    xbox: "MENU", key: "esc",   x: 50, y: 86, size: 40,  cls: "rect" },
+        { id: "DOWN",  label: "EMOTE",   xbox: "D-DN", key: "2",     x: 36, y: 36, size: 16,  cls: "" },
+        { id: "R3",    label: "MARK",    xbox: "R3",   key: "v",     x: 40, y: 31, size: 24,  cls: "" }
+      ]
+    };
+
+    const STORAGE_KEY = "fps_claw_full_v3";
+    let appConfig = loadLocalConfig();
+    let editMode = false;
+    let selectedBtnId = null;
+
+    let ws = null;
+    let useHttpFallback = false;
+    let httpInFlight = false;
+    let httpQueued = false;
+    let xboxAvailable = true;
+    const sensitivity = 1.0;
+    let seq = 0;
+
+    // 16-byte binary packet: <BhhhhIBH
+    const packetBuf = new ArrayBuffer(16);
+    const packetView = new DataView(packetBuf);
+
+    const state = { lx: 0, ly: 0, buttons: {} };
+    let pendingGx = 0, pendingGy = 0;
+    let pendingTouchX = 0, pendingTouchY = 0;
+    let touchResetTimer = null;
+    let hasRotationRate = false;
+    let lastOrient = { alpha: null, beta: null };
+
+    function defaultAppConfig() {
+      return {
+        pcMode: "mouse_kb",
+        gyroEnabled: true,
+        touchLookEnabled: true,
+        gyroSpeed: 20,
+        swipeSpeed: 50,
+        invertGyroY: true,
+        hud: JSON.parse(JSON.stringify(DEFAULT_HUD))
+      };
+    }
+
+    function loadLocalConfig() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch {}
+      return defaultAppConfig();
+    }
+
+    function applyConfigToUI() {
+      gyroToggleBtn.textContent = `Gyro: ${appConfig.gyroEnabled ? "ON" : "OFF"}`;
+      gyroToggleBtn.classList.toggle("active", appConfig.gyroEnabled);
+
+      touchLookBtn.textContent = `Touch Look: ${appConfig.touchLookEnabled ? "ON" : "OFF"}`;
+      touchLookBtn.classList.toggle("active", appConfig.touchLookEnabled);
+
+      if (appConfig.swipeSpeed === undefined) appConfig.swipeSpeed = 50;
+      if (appConfig.invertGyroY === undefined) appConfig.invertGyroY = true;
+      gyroSpeedSlider.value = appConfig.gyroSpeed;
+      gyroSpeedVal.textContent = appConfig.gyroSpeed;
+      swipeSpeedSlider.value = appConfig.swipeSpeed;
+      swipeSpeedVal.textContent = appConfig.swipeSpeed;
+      invertGyroYBtn.textContent = `Invert Y: ${appConfig.invertGyroY ? "ON" : "OFF"}`;
+      invertGyroYBtn.classList.toggle("active", appConfig.invertGyroY);
+      gyroSpeedBtn.textContent = `Sens (${appConfig.gyroSpeed}/${appConfig.swipeSpeed})`;
+
+      modeBadge.textContent = `Mode: ${appConfig.pcMode === "xbox" ? "Xbox 360" : "Mouse+KB"}`;
+      renderHudButtons();
+    }
+
+    function saveAllConfig() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(appConfig)); } catch {}
+      fetch("/api/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(appConfig)
+      }).catch(() => {});
+      syncKeymapToServer();
+    }
+
+    async function loadServerConfig() {
+      try {
+        const res = await fetch("/api/config");
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.exists && data.config) {
+          appConfig = data.config;
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(appConfig)); } catch {}
+          applyConfigToUI();
+          syncKeymapToServer();
+          sendModeToServer(appConfig.pcMode);
+        }
+      } catch {}
+    }
+
+    function vibrate(ms = 8) {
+      // Disabled during gameplay to prevent Android haptic IPC micro-stutters
+    }
+
+    async function sendHttpState(bufCopy) {
+      if (httpInFlight) {
+        httpQueued = true;
+        return;
+      }
+      httpInFlight = true;
+      try {
+        const t0 = performance.now();
+        await fetch("/api/state", { method: "POST", body: bufCopy, keepalive: true });
+        const ms = performance.now() - t0;
+        pingBadge.textContent = `${ms.toFixed(1)} ms`;
+        pingBadge.style.color = ms <= 10 ? "var(--green)" : "var(--amber)";
+      } catch {} finally {
+        httpInFlight = false;
+        if (httpQueued) {
+          httpQueued = false;
+          sendBinaryState();
+        }
+      }
+    }
+
+    function sendBinaryState() {
+      const wsReady = ws && ws.readyState === WebSocket.OPEN;
+      if (!wsReady && !useHttpFallback) return;
+
+      // Prevent WebSocket bufferbloat over ADB/Wi-Fi; keep deltas accumulated until socket drains
+      if (wsReady && ws.bufferedAmount > 256) return;
+
+      const gxVal = (appConfig.gyroEnabled ? pendingGx : 0) + (appConfig.touchLookEnabled ? pendingTouchX : 0);
+      const gyVal = (appConfig.gyroEnabled ? pendingGy : 0) + (appConfig.touchLookEnabled ? pendingTouchY : 0);
+
+      if (appConfig.pcMode === "mouse_kb") {
+        pendingGx = 0;
+        pendingGy = 0;
+        pendingTouchX = 0;
+        pendingTouchY = 0;
+      }
+
+      let btnMask = 0 >>> 0;
+      for (let i = 0; i < BUTTON_BITS.length; i++) {
+        if (state.buttons[BUTTON_BITS[i]]) btnMask = (btnMask | (1 << i)) >>> 0;
+      }
+
+      const clamp16 = (v) => Math.max(-32767, Math.min(32767, Math.round(v)));
+      const clampNorm = (v) => Math.max(-1, Math.min(1, v));
+
+      packetView.setUint8(0, 1);
+      packetView.setInt16(1, clamp16(state.lx * 32767), true);
+      packetView.setInt16(3, clamp16(state.ly * 32767), true);
+
+      if (appConfig.pcMode === "xbox") {
+        packetView.setInt16(5, clamp16(clampNorm(gxVal) * 32767), true);
+        packetView.setInt16(7, clamp16(clampNorm(gyVal) * 32767), true);
+      } else {
+        packetView.setInt16(5, clamp16(gxVal * 100), true);
+        packetView.setInt16(7, clamp16(gyVal * 100), true);
+      }
+
+      packetView.setUint32(9, btnMask, true);
+      packetView.setUint8(13, 0);
+      packetView.setUint16(14, seq++ & 0xffff, true);
+
+      if (wsReady) {
+        ws.send(packetBuf);
+      } else if (useHttpFallback) {
+        sendHttpState(packetBuf.slice(0));
+      }
+    }
+
+    function syncKeymapToServer() {
+      const keymap = {};
+      appConfig.hud.buttons.forEach((b) => { keymap[b.id] = b.key; });
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "set_keymap", keymap }));
+      } else if (useHttpFallback) {
+        fetch("/api/cmd", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ type: "set_keymap", keymap })
+        }).catch(() => {});
+      }
+    }
+
+    function sendModeToServer(mode) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "set_mode", mode }));
+      } else if (useHttpFallback) {
+        fetch("/api/cmd", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ type: "set_mode", mode })
+        }).catch(() => {});
+      }
+    }
+
+    const btnElements = new Map();
+    function selectEditButton(cfg) {
+      selectedBtnId = cfg.id;
+      btnElements.forEach((b, id) => b.classList.toggle("selected", id === cfg.id));
+      labelInput.value = cfg.label;
+      keyInput.value = cfg.key;
+      sizeSlider.value = cfg.size;
+      sizeVal.textContent = cfg.size;
+    }
+
+    function renderHudButtons() {
+      btnElements.forEach((el) => el.remove());
+      btnElements.clear();
+
+      stickZone.style.left = appConfig.hud.stick.x + "%";
+      stickZone.style.top = appConfig.hud.stick.y + "%";
+
+      const applyBtnSize = (el, cfg) => {
+        const s = cfg.size;
+        el.style.width = s + "px";
+        el.style.height = (cfg.cls === "rect" ? Math.max(10, Math.round(s * 0.68)) : s) + "px";
+        el.style.overflow = "hidden";
+        const lbl = el.querySelector(".action-lbl");
+        const kbd = el.querySelector(".key-badge");
+        if (s < 26) {
+          lbl.style.display = "none";
+          kbd.style.display = "none";
+        } else {
+          lbl.style.display = "";
+          kbd.style.display = s < 38 ? "none" : "";
+          lbl.style.fontSize = Math.max(7, Math.min(20, Math.round(s * 0.18))) + "px";
+          kbd.style.fontSize = Math.max(6, Math.min(14, Math.round(s * 0.13))) + "px";
+        }
+      };
+
+      appConfig.hud.buttons.forEach((cfg) => {
+        const el = document.createElement("div");
+        el.className = `hud-btn ${cfg.cls || ""}`;
+        el.style.left = cfg.x + "%";
+        el.style.top = cfg.y + "%";
+        el.dataset.btnId = cfg.id;
+
+        const badge = appConfig.pcMode === "xbox" ? (cfg.xbox || cfg.key.toUpperCase()) : cfg.key.toUpperCase();
+        el.innerHTML = `
+          <span class="action-lbl">${cfg.label}</span>
+          <span class="key-badge">${badge}</span>
+        `;
+        applyBtnSize(el, cfg);
+
+        const activePointers = new Map();
+        let dragPointer = null;
+
+        el.addEventListener("touchstart", (e) => {
+          if (!editMode) e.preventDefault();
+        }, { passive: false });
+
+        el.addEventListener("pointerdown", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          el.setPointerCapture(e.pointerId);
+
+          if (editMode) {
+            dragPointer = e.pointerId;
+            selectEditButton(cfg);
+            return;
+          }
+
+          activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          state.buttons[cfg.id] = true;
+          el.classList.add("pressed");
+          vibrate(8);
+          sendBinaryState();
+        });
+
+        const handleBtnLookMove = (e) => {
+          const prev = activePointers.get(e.pointerId);
+          if (!prev || !appConfig.touchLookEnabled) return;
+          const coalesced = e.getCoalescedEvents ? e.getCoalescedEvents() : null;
+          const events = (coalesced && coalesced.length > 0) ? coalesced : [e];
+          let dx = 0, dy = 0;
+          for (const ev of events) {
+            dx += ev.clientX - prev.x;
+            dy += ev.clientY - prev.y;
+            prev.x = ev.clientX;
+            prev.y = ev.clientY;
+          }
+          if (dx !== 0 || dy !== 0) {
+            const sMult = (appConfig.swipeSpeed ?? 50) / 50;
+            if (appConfig.pcMode === "mouse_kb") {
+              pendingTouchX += dx * 2.2 * sMult;
+              pendingTouchY += dy * 2.2 * sMult;
+            } else {
+              pendingTouchX = Math.max(-1, Math.min(1, (dx / 14) * sMult));
+              pendingTouchY = Math.max(-1, Math.min(1, (dy / 14) * sMult));
+            }
+            scheduleSend();
+          }
+        };
+
+        if ("onpointerrawupdate" in window) {
+          el.addEventListener("pointerrawupdate", (e) => {
+            if (!editMode) handleBtnLookMove(e);
+          });
+        }
+
+        el.addEventListener("pointermove", (e) => {
+          if (editMode) {
+            if (e.pointerId !== dragPointer) return;
+            const rect = hudStage.getBoundingClientRect();
+            cfg.x = Math.max(5, Math.min(95, ((e.clientX - rect.left) / rect.width) * 100));
+            cfg.y = Math.max(8, Math.min(92, ((e.clientY - rect.top) / rect.height) * 100));
+            el.style.left = cfg.x + "%";
+            el.style.top = cfg.y + "%";
+            return;
+          }
+          if (!("onpointerrawupdate" in window)) handleBtnLookMove(e);
+        });
+
+        const release = (e) => {
+          e.stopPropagation();
+          if (editMode) {
+            if (e.pointerId === dragPointer) {
+              dragPointer = null;
+              saveAllConfig();
+            }
+            return;
+          }
+          activePointers.delete(e.pointerId);
+          if (activePointers.size === 0) {
+            state.buttons[cfg.id] = false;
+            el.classList.remove("pressed");
+            sendBinaryState();
+          }
+        };
+
+        el.addEventListener("pointerup", release);
+        el.addEventListener("pointercancel", release);
+
+        hudStage.appendChild(el);
+        btnElements.set(cfg.id, el);
+      });
+    }
+
+    editHudBtn.addEventListener("click", () => {
+      editMode = !editMode;
+      editHudBtn.classList.toggle("warn", editMode);
+      editHudBtn.textContent = editMode ? "Done Editing" : "Edit HUD";
+      hudStage.classList.toggle("editing", editMode);
+      editBar.classList.toggle("visible", editMode);
+      if (!editMode) {
+        selectedBtnId = null;
+        btnElements.forEach((b) => b.classList.remove("selected"));
+        saveAllConfig();
+      }
+    });
+
+    addBtn.addEventListener("click", () => {
+      const used = new Set(appConfig.hud.buttons.map((b) => b.id));
+      const freeId = BUTTON_BITS.find((id) => !used.has(id));
+      if (!freeId) {
+        alert("Max 32 buttons reached.");
+        return;
+      }
+      const newCfg = {
+        id: freeId,
+        label: "CUSTOM",
+        key: "h",
+        x: 50,
+        y: 50,
+        size: 60,
+        cls: ""
+      };
+      appConfig.hud.buttons.push(newCfg);
+      renderHudButtons();
+      selectEditButton(newCfg);
+      saveAllConfig();
+    });
+
+    labelInput.addEventListener("input", () => {
+      if (!selectedBtnId) return;
+      const cfg = appConfig.hud.buttons.find((b) => b.id === selectedBtnId);
+      if (!cfg) return;
+      cfg.label = labelInput.value.toUpperCase() || "BTN";
+      const el = btnElements.get(cfg.id);
+      if (el) el.querySelector(".action-lbl").textContent = cfg.label;
+      saveAllConfig();
+    });
+
+    keyInput.addEventListener("input", () => {
+      if (!selectedBtnId) return;
+      const cfg = appConfig.hud.buttons.find((b) => b.id === selectedBtnId);
+      if (!cfg) return;
+      cfg.key = keyInput.value.trim().toLowerCase() || "space";
+      const el = btnElements.get(cfg.id);
+      if (el) el.querySelector(".key-badge").textContent = cfg.key.toUpperCase();
+      saveAllConfig();
+    });
+
+    sizeSlider.addEventListener("input", () => {
+      if (!selectedBtnId) return;
+      const cfg = appConfig.hud.buttons.find((b) => b.id === selectedBtnId);
+      if (!cfg) return;
+      cfg.size = parseInt(sizeSlider.value, 10);
+      sizeVal.textContent = cfg.size;
+      const el = btnElements.get(cfg.id);
+      if (el) {
+        const s = cfg.size;
+        el.style.width = s + "px";
+        el.style.height = (cfg.cls === "rect" ? Math.max(10, Math.round(s * 0.68)) : s) + "px";
+        const lbl = el.querySelector(".action-lbl");
+        const kbd = el.querySelector(".key-badge");
+        if (s < 26) {
+          lbl.style.display = "none";
+          kbd.style.display = "none";
+        } else {
+          lbl.style.display = "";
+          kbd.style.display = s < 38 ? "none" : "";
+          lbl.style.fontSize = Math.max(7, Math.min(20, Math.round(s * 0.18))) + "px";
+          kbd.style.fontSize = Math.max(6, Math.min(14, Math.round(s * 0.13))) + "px";
+        }
+      }
+      saveAllConfig();
+    });
+
+    shapeBtn.addEventListener("click", () => {
+      if (!selectedBtnId) return;
+      const cfg = appConfig.hud.buttons.find((b) => b.id === selectedBtnId);
+      if (!cfg) return;
+      cfg.cls = cfg.cls === "rect" ? "" : "rect";
+      renderHudButtons();
+      selectEditButton(cfg);
+      saveAllConfig();
+    });
+
+    deleteBtn.addEventListener("click", () => {
+      if (!selectedBtnId) return;
+      appConfig.hud.buttons = appConfig.hud.buttons.filter((b) => b.id !== selectedBtnId);
+      selectedBtnId = null;
+      renderHudButtons();
+      saveAllConfig();
+    });
+
+    resetHudBtn.addEventListener("click", () => {
+      appConfig.hud = JSON.parse(JSON.stringify(DEFAULT_HUD));
+      selectedBtnId = null;
+      renderHudButtons();
+      saveAllConfig();
+    });
+
+    let xboxDecayTimer = null;
+    function scheduleSend() {
+      // Immediate zero-wait send for maximum hardware touch/gyro sampling rate
+      sendBinaryState();
+      if (appConfig.pcMode === "xbox" && (Math.abs(pendingTouchX) > 0.01 || Math.abs(pendingTouchY) > 0.01)) {
+        clearTimeout(xboxDecayTimer);
+        xboxDecayTimer = setTimeout(() => {
+          pendingTouchX *= 0.45;
+          pendingTouchY *= 0.45;
+          if (Math.abs(pendingTouchX) <= 0.01) pendingTouchX = 0;
+          if (Math.abs(pendingTouchY) <= 0.01) pendingTouchY = 0;
+          if (pendingTouchX !== 0 || pendingTouchY !== 0) scheduleSend();
+          else sendBinaryState();
+        }, 4);
+      }
+    }
+
+    let lookPointerId = null;
+    let lastLookX = 0, lastLookY = 0;
+
+    lookSurface.addEventListener("touchstart", (e) => {
+      if (!editMode && appConfig.touchLookEnabled) e.preventDefault();
+    }, { passive: false });
+
+    lookSurface.addEventListener("pointerdown", (e) => {
+      if (editMode || !appConfig.touchLookEnabled || lookPointerId !== null) return;
+      e.preventDefault();
+      lookSurface.setPointerCapture(e.pointerId);
+      lookPointerId = e.pointerId;
+      lastLookX = e.clientX;
+      lastLookY = e.clientY;
+      lookSurface.classList.add("touching");
+    });
+
+    const handleLookMove = (e) => {
+      if (e.pointerId !== lookPointerId || !appConfig.touchLookEnabled) return;
+      const coalesced = e.getCoalescedEvents ? e.getCoalescedEvents() : null;
+      const events = (coalesced && coalesced.length > 0) ? coalesced : [e];
+      let dx = 0, dy = 0;
+      for (const ev of events) {
+        dx += ev.clientX - lastLookX;
+        dy += ev.clientY - lastLookY;
+        lastLookX = ev.clientX;
+        lastLookY = ev.clientY;
+      }
+      if (dx === 0 && dy === 0) return;
+
+      const sMult = (appConfig.swipeSpeed ?? 50) / 50;
+      if (appConfig.pcMode === "mouse_kb") {
+        pendingTouchX += dx * 2.2 * sMult;
+        pendingTouchY += dy * 2.2 * sMult;
+      } else {
+        pendingTouchX = Math.max(-1, Math.min(1, (dx / 14) * sMult));
+        pendingTouchY = Math.max(-1, Math.min(1, (dy / 14) * sMult));
+      }
+      scheduleSend();
+    };
+
+    if ("onpointerrawupdate" in window) {
+      lookSurface.addEventListener("pointerrawupdate", handleLookMove);
+    } else {
+      lookSurface.addEventListener("pointermove", handleLookMove);
+    }
+
+    function endLook(e) {
+      if (e.pointerId !== lookPointerId) return;
+      lookPointerId = null;
+      lookSurface.classList.remove("touching");
+      clearTimeout(touchResetTimer);
+      pendingTouchX = 0;
+      pendingTouchY = 0;
+      sendBinaryState();
+    }
+    lookSurface.addEventListener("pointerup", endLook);
+    lookSurface.addEventListener("pointercancel", endLook);
+
+    let stickPointerId = null;
+    const maxRadius = 46;
+
+    function updateStick(clientX, clientY) {
+      const rect = stickZone.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      let dx = clientX - cx;
+      let dy = clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxRadius) {
+        dx = (dx / dist) * maxRadius;
+        dy = (dy / dist) * maxRadius;
+      }
+      stickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+      state.lx = dx / maxRadius;
+      state.ly = dy / maxRadius;
+      sendBinaryState();
+    }
+
+    stickZone.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      stickZone.setPointerCapture(e.pointerId);
+      stickPointerId = e.pointerId;
+      if (!editMode) updateStick(e.clientX, e.clientY);
+    });
+
+    stickZone.addEventListener("pointermove", (e) => {
+      if (e.pointerId !== stickPointerId) return;
+      if (editMode) {
+        const rect = hudStage.getBoundingClientRect();
+        appConfig.hud.stick.x = Math.max(8, Math.min(45, ((e.clientX - rect.left) / rect.width) * 100));
+        appConfig.hud.stick.y = Math.max(15, Math.min(88, ((e.clientY - rect.top) / rect.height) * 100));
+        stickZone.style.left = appConfig.hud.stick.x + "%";
+        stickZone.style.top = appConfig.hud.stick.y + "%";
+        return;
+      }
+      updateStick(e.clientX, e.clientY);
+    });
+
+    function resetStick(e) {
+      if (e.pointerId !== stickPointerId) return;
+      stickPointerId = null;
+      if (editMode) {
+        saveAllConfig();
+        return;
+      }
+      stickKnob.style.transform = "translate(0px, 0px)";
+      state.lx = 0;
+      state.ly = 0;
+      sendBinaryState();
+    }
+    stickZone.addEventListener("pointerup", resetStick);
+    stickZone.addEventListener("pointercancel", resetStick);
+
+    async function activateHttpFallback() {
+      if (useHttpFallback) return;
+      try {
+        const res = await fetch("/api/hello");
+        if (!res.ok) return;
+        const info = await res.json();
+        useHttpFallback = true;
+        xboxAvailable = info.xboxAvailable;
+        statusDot.classList.add("connected");
+        statusText.textContent = "HTTPS Connected";
+        await loadServerConfig();
+        sendModeToServer(appConfig.pcMode);
+      } catch {}
+    }
+
+    function connectWS() {
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      ws = new WebSocket(`${proto}//${location.host}/ws`);
+      ws.binaryType = "arraybuffer";
+
+      const fallbackTimer = setTimeout(() => {
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+          activateHttpFallback();
+        }
+      }, 1200);
+
+      ws.onopen = async () => {
+        clearTimeout(fallbackTimer);
+        useHttpFallback = false;
+        statusDot.classList.add("connected");
+        statusText.textContent = location.hostname === "localhost" ? "USB Connected" : "WS Connected";
+        await loadServerConfig();
+        sendModeToServer(appConfig.pcMode);
+      };
+
+      ws.onmessage = (ev) => {
+        if (typeof ev.data !== "string") return;
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "hello" || msg.type === "mode_changed") {
+          xboxAvailable = msg.xboxAvailable;
+        } else if (msg.type === "pong") {
+          const oneWayMs = ((performance.now() - msg.t) / 2);
+          pingBadge.textContent = `${oneWayMs.toFixed(1)} ms`;
+          pingBadge.style.color = oneWayMs <= 10 ? "var(--green)" : "var(--amber)";
+        }
+      };
+
+      ws.onerror = () => {
+        activateHttpFallback();
+      };
+
+      ws.onclose = () => {
+        if (!useHttpFallback) {
+          statusDot.classList.remove("connected");
+          statusText.textContent = "Reconnecting...";
+          pingBadge.textContent = "-- ms";
+          setTimeout(connectWS, 1500);
+        }
+      };
+    }
+
+    setInterval(() => {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "ping", t: performance.now() }));
+      }
+    }, 1000);
+
+    gyroSpeedBtn.addEventListener("click", () => {
+      const open = gyroSpeedPop.style.display === "none";
+      gyroSpeedPop.style.display = open ? "block" : "none";
+      gyroSpeedBtn.classList.toggle("warn", open);
+    });
+    gyroSpeedClose.addEventListener("click", () => {
+      gyroSpeedPop.style.display = "none";
+      gyroSpeedBtn.classList.remove("warn");
+      saveAllConfig();
+    });
+    gyroSpeedSlider.addEventListener("input", () => {
+      appConfig.gyroSpeed = parseInt(gyroSpeedSlider.value, 10);
+      gyroSpeedVal.textContent = appConfig.gyroSpeed;
+      gyroSpeedBtn.textContent = `Sens (${appConfig.gyroSpeed}/${appConfig.swipeSpeed})`;
+    });
+    gyroSpeedSlider.addEventListener("change", () => saveAllConfig());
+
+    swipeSpeedSlider.addEventListener("input", () => {
+      appConfig.swipeSpeed = parseInt(swipeSpeedSlider.value, 10);
+      swipeSpeedVal.textContent = appConfig.swipeSpeed;
+      gyroSpeedBtn.textContent = `Sens (${appConfig.gyroSpeed}/${appConfig.swipeSpeed})`;
+    });
+    swipeSpeedSlider.addEventListener("change", () => saveAllConfig());
+
+    invertGyroYBtn.addEventListener("click", () => {
+      appConfig.invertGyroY = !appConfig.invertGyroY;
+      applyConfigToUI();
+      saveAllConfig();
+    });
+
+    modeBadge.addEventListener("click", () => {
+      if (!xboxAvailable && appConfig.pcMode === "mouse_kb") return;
+      appConfig.pcMode = appConfig.pcMode === "xbox" ? "mouse_kb" : "xbox";
+      applyConfigToUI();
+      sendModeToServer(appConfig.pcMode);
+      saveAllConfig();
+    });
+
+    gyroToggleBtn.addEventListener("click", () => {
+      appConfig.gyroEnabled = !appConfig.gyroEnabled;
+      applyConfigToUI();
+      saveAllConfig();
+      if (!appConfig.gyroEnabled) {
+        pendingGx = 0;
+        pendingGy = 0;
+        sendBinaryState();
+      }
+    });
+
+    touchLookBtn.addEventListener("click", () => {
+      appConfig.touchLookEnabled = !appConfig.touchLookEnabled;
+      applyConfigToUI();
+      saveAllConfig();
+    });
+
+    recenterBtn.addEventListener("click", () => {
+      pendingGx = 0;
+      pendingGy = 0;
+      pendingTouchX = 0;
+      pendingTouchY = 0;
+      vibrate(12);
+    });
+
+    fsBtn.addEventListener("click", async () => {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen?.().catch(() => {});
+        screen.orientation?.lock?.("landscape").catch(() => {});
+      } else {
+        await document.exitFullscreen?.().catch(() => {});
+      }
+    });
+
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    let hasGenericGyro = false;
+
+    function getScreenAngle() {
+      if (screen.orientation && typeof screen.orientation.angle === "number") {
+        return screen.orientation.angle;
+      }
+      if (typeof window.orientation === "number") {
+        return (window.orientation + 360) % 360;
+      }
+      return window.innerWidth > window.innerHeight ? 90 : 0;
+    }
+
+    function applyGyroRates(yawDegPerSec, pitchDegPerSec, dz = 0.6) {
+      const cleanYaw = Math.abs(yawDegPerSec) > dz ? yawDegPerSec : 0;
+      const cleanPitch = Math.abs(pitchDegPerSec) > dz ? pitchDegPerSec : 0;
+      const gMult = appConfig.gyroSpeed / 50;
+      const ySign = appConfig.invertGyroY ? 1 : -1;
+
+      if (appConfig.pcMode === "mouse_kb") {
+        pendingGx += -cleanYaw * 0.14 * gMult;
+        pendingGy += ySign * cleanPitch * 0.14 * gMult;
+      } else {
+        pendingGx = Math.max(-1, Math.min(1, (-cleanYaw / 120) * gMult));
+        pendingGy = Math.max(-1, Math.min(1, (ySign * cleanPitch / 120) * gMult));
+      }
+      scheduleSend();
+    }
+
+    function startAndroidGenericGyro() {
+      if (isIOS || !("Gyroscope" in window)) return;
+      const tryFreq = (freq) => {
+        try {
+          const sensor = new Gyroscope({ frequency: freq });
+          sensor.addEventListener("reading", () => {
+            hasGenericGyro = true;
+            if (!appConfig.gyroEnabled) return;
+            const RAD2DEG = 57.2957795;
+            const x = (sensor.x || 0) * RAD2DEG;
+            const y = (sensor.y || 0) * RAD2DEG;
+            const angle = getScreenAngle();
+            let yaw = y, pitch = x;
+            if (angle === 90) {
+              yaw = x;
+              pitch = -y;
+            } else if (angle === 270) {
+              yaw = -x;
+              pitch = y;
+            } else if (angle === 180) {
+              yaw = -y;
+              pitch = -x;
+            }
+            applyGyroRates(yaw, pitch, 0.45);
+          });
+          sensor.addEventListener("error", (ev) => {
+            if (ev.error && ev.error.name === "NotAllowedError") {
+              hasGenericGyro = false;
+            } else if (freq > 60) {
+              tryFreq(60);
+            }
+          });
+          sensor.start();
+        } catch {
+          if (freq > 60) tryFreq(60);
+        }
+      };
+      tryFreq(120);
+    }
+
+    function handleDeviceMotion(e) {
+      if (!appConfig.gyroEnabled || hasGenericGyro) return;
+      const rr = e.rotationRate;
+      if (!rr || (rr.alpha === null && rr.beta === null && rr.gamma === null)) return;
+
+      const a = rr.alpha || 0;
+      const b = rr.beta || 0;
+      const g = rr.gamma || 0;
+      if (Math.abs(a) > 0.0001 || Math.abs(b) > 0.0001 || Math.abs(g) > 0.0001) {
+        hasRotationRate = true;
+      }
+      if (!hasRotationRate) return;
+
+      if (isIOS) {
+        applyGyroRates(a, b, 1.2);
+      } else {
+        // Android DeviceMotion: beta = X, gamma = Y, alpha = Z
+        const angle = getScreenAngle();
+        let yaw = g, pitch = b;
+        if (angle === 90) {
+          yaw = b;
+          pitch = -g;
+        } else if (angle === 270) {
+          yaw = -b;
+          pitch = g;
+        } else if (angle === 180) {
+          yaw = -g;
+          pitch = -b;
+        }
+        applyGyroRates(yaw, pitch, 0.5);
+      }
+    }
+
+    function angleDelta(curr, prev) {
+      let d = curr - prev;
+      if (d > 180) d -= 360;
+      if (d < -180) d += 360;
+      return d;
+    }
+
+    function handleDeviceOrientation(e) {
+      if (!appConfig.gyroEnabled || hasGenericGyro || hasRotationRate || e.alpha === null || e.beta === null) return;
+      if (lastOrient.alpha !== null) {
+        const dAlpha = angleDelta(e.alpha, lastOrient.alpha);
+        const dBeta = angleDelta(e.beta, lastOrient.beta);
+        const gMult = appConfig.gyroSpeed / 50;
+        const ySign = appConfig.invertGyroY ? 1 : -1;
+        if (appConfig.pcMode === "mouse_kb") {
+          pendingGx += -dAlpha * 2.5 * gMult;
+          pendingGy += ySign * dBeta * 2.5 * gMult;
+        } else {
+          pendingGx = Math.max(-1, Math.min(1, -dAlpha * 0.15 * gMult));
+          pendingGy = Math.max(-1, Math.min(1, ySign * dBeta * 0.15 * gMult));
+        }
+        sendBinaryState();
+      }
+      lastOrient.alpha = e.alpha;
+      lastOrient.beta = e.beta;
+    }
+
+    async function enableSensors() {
+      let granted = true;
+      try {
+        if (typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function") {
+          const res = await DeviceMotionEvent.requestPermission();
+          granted = res === "granted";
+        } else if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
+          const res = await DeviceOrientationEvent.requestPermission();
+          granted = res === "granted";
+        }
+      } catch {
+        granted = false;
+      }
+
+      if (!granted) {
+        appConfig.gyroEnabled = false;
+        applyConfigToUI();
+        gyroToggleBtn.textContent = "Gyro: DENIED";
+      }
+
+      startAndroidGenericGyro();
+      window.addEventListener("devicemotion", handleDeviceMotion);
+      window.addEventListener("deviceorientation", handleDeviceOrientation);
+    }
+
+    applyConfigToUI();
+
+    startBtn.addEventListener("click", async () => {
+      await enableSensors();
+      overlay.classList.add("hidden");
+      connectWS();
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    });
+  </script>
+</body>
+</html>
