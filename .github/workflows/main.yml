@@ -1,0 +1,46 @@
+name: Build GyroPad iOS IPA & Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - working-directory: ios-app
+        run: xcodegen generate
+      - working-directory: ios-app
+        run: |
+          xcodebuild \
+            -project PhoneGyroController.xcodeproj \
+            -scheme PhoneGyroController \
+            -configuration Release \
+            -sdk iphoneos \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            -derivedDataPath build
+      - working-directory: ios-app
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/PhoneGyroController.app Payload/
+          zip -r GyroPad-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GyroPad-unsigned-ipa
+          path: ios-app/GyroPad-unsigned.ipa
+
+  build-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - working-directory: rust-server
+        run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gyropad-rust-server-exe
+          path: rust-server/target/release/gyropad-rust-server.exe
