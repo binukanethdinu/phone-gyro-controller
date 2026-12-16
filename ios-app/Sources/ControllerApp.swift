@@ -1,32 +1,63 @@
-import CoreMotion
-import Network
 import SwiftUI
 import UIKit
+import CoreMotion
+import Network
 
-// 16-bit button bitmask matching server.py BUTTON_BITS
-enum PadBit: Int {
-    case a = 0, b, x, y
-    case lb, rb, lt, rt
-    case back, start
-    case up, down, left, right
-    case l3, r3
+enum XboxBit: Int, CaseIterable, Codable {
+    case a = 0, b, x, y, lb, rb, lt, rt, back, start, up, down, left, right, l3, r3
 }
 
-struct HudButtonSpec {
-    let bit: PadBit
-    let title: String
-    let xboxTag: String
-    let kbTag: String
-    let xPct: CGFloat
-    let yPct: CGFloat
-    let size: CGFloat
-    let isRect: Bool
-    let borderColor: UIColor
+struct HudButtonSpec: Identifiable, Codable, Equatable {
+    var id: String
+    var bitIndex: Int
+    var title: String
+    var xboxTag: String
+    var kbTag: String
+    var xPct: CGFloat
+    var yPct: CGFloat
+    var size: CGFloat
+    var isRect: Bool
+    var tone: String // "red", "orange", "green", "yellow", "blue", "gray"
+
+    var uiColor: UIColor {
+        switch tone {
+        case "red": return .systemRed
+        case "orange": return .systemOrange
+        case "green": return .systemGreen
+        case "yellow": return .systemYellow
+        case "blue": return .systemBlue
+        default: return .darkGray
+        }
+    }
+
+    static let defaultHud: [HudButtonSpec] = [
+        .init(id: "RT",    bitIndex: 7,  title: "FIRE",    xboxTag: "RT",   kbTag: "lmb",   xPct: 0.21, yPct: 0.20, size: 215, isRect: true,  tone: "red"),
+        .init(id: "LT",    bitIndex: 6,  title: "AIM",     xboxTag: "LT",   kbTag: "rmb",   xPct: 0.75, yPct: 0.21, size: 200, isRect: true,  tone: "orange"),
+        .init(id: "A",     bitIndex: 0,  title: "JUMP",    xboxTag: "A",    kbTag: "space", xPct: 0.93, yPct: 0.52, size: 165, isRect: false, tone: "green"),
+        .init(id: "B",     bitIndex: 1,  title: "CROUCH",  xboxTag: "B",    kbTag: "c",     xPct: 0.81, yPct: 0.83, size: 140, isRect: false, tone: "red"),
+        .init(id: "L3",    bitIndex: 14, title: "SPRINT",  xboxTag: "L3",   kbTag: "shift", xPct: 0.16, yPct: 0.53, size: 56,  isRect: true,  tone: "blue"),
+        .init(id: "LEFT",  bitIndex: 12, title: "INSPECT", xboxTag: "D-L",  kbTag: "1",     xPct: 0.55, yPct: 0.19, size: 46,  isRect: true,  tone: "gray"),
+        .init(id: "LB",    bitIndex: 4,  title: "SKILL 2", xboxTag: "LB",   kbTag: "q",     xPct: 0.61, yPct: 0.34, size: 72,  isRect: false, tone: "blue"),
+        .init(id: "RB",    bitIndex: 5,  title: "SKILLS",  xboxTag: "RB",   kbTag: "f",     xPct: 0.70, yPct: 0.48, size: 62,  isRect: false, tone: "blue"),
+        .init(id: "X",     bitIndex: 2,  title: "RELOAD",  xboxTag: "X",    kbTag: "r",     xPct: 0.49, yPct: 0.74, size: 52,  isRect: false, tone: "blue"),
+        .init(id: "Y",     bitIndex: 3,  title: "WEAPON",  xboxTag: "Y",    kbTag: "e",     xPct: 0.49, yPct: 0.88, size: 112, isRect: true,  tone: "yellow"),
+        .init(id: "UP",    bitIndex: 10, title: "MEDS",    xboxTag: "D-UP", kbTag: "4",     xPct: 0.37, yPct: 0.86, size: 50,  isRect: true,  tone: "gray"),
+        .init(id: "RIGHT", bitIndex: 13, title: "THROW",   xboxTag: "D-R",  kbTag: "g",     xPct: 0.61, yPct: 0.86, size: 50,  isRect: true,  tone: "gray"),
+        .init(id: "START", bitIndex: 9,  title: "MENU",    xboxTag: "MENU", kbTag: "esc",   xPct: 0.50, yPct: 0.86, size: 40,  isRect: true,  tone: "gray"),
+        .init(id: "DOWN",  bitIndex: 11, title: "EMOTE",   xboxTag: "D-DN", kbTag: "2",     xPct: 0.36, yPct: 0.36, size: 16,  isRect: false, tone: "gray"),
+        .init(id: "R3",    bitIndex: 15, title: "MARK",    xboxTag: "R3",   kbTag: "v",     xPct: 0.40, yPct: 0.31, size: 24,  isRect: false, tone: "blue"),
+    ]
+}
+
+struct SavedHudLayout: Codable {
+    var stickX: CGFloat
+    var stickY: CGFloat
+    var buttons: [HudButtonSpec]
 }
 
 final class UdpControllerClient: ObservableObject {
     @Published var isConnected = false
-    @Published var pcIP: String = UserDefaults.standard.string(forKey: "pc_ip") ?? "172.20.10.14"
+    @Published var pcIP: String = UserDefaults.standard.string(forKey: "pc_ip") ?? "172.20.10.2"
     @Published var pcPort: String = "8445"
     @Published var useXboxMode: Bool = false
     @Published var gyroEnabled: Bool = true
@@ -40,6 +71,9 @@ final class UdpControllerClient: ObservableObject {
     @Published var invertGyroY: Bool = UserDefaults.standard.object(forKey: "invert_gyro_y") as? Bool ?? true {
         didSet { UserDefaults.standard.set(invertGyroY, forKey: "invert_gyro_y") }
     }
+    @Published var editMode: Bool = false
+    @Published var selectedBtnId: String? = nil
+    @Published var hudLayout: SavedHudLayout
 
     private var connection: NWConnection?
     private let motion = CMMotionManager()
@@ -52,9 +86,58 @@ final class UdpControllerClient: ObservableObject {
     var pendingTouchY: Float = 0
     var pendingGyroX: Float = 0
     var pendingGyroY: Float = 0
-    var buttonMask: UInt16 = 0
+    var buttonMask: UInt32 = 0
 
     private var timer: DispatchSourceTimer?
+
+    init() {
+        if let data = UserDefaults.standard.data(forKey: "saved_hud_v1"),
+           let decoded = try? JSONDecoder().decode(SavedHudLayout.self, from: data) {
+            self.hudLayout = decoded
+        } else {
+            self.hudLayout = SavedHudLayout(stickX: 0.15, stickY: 0.74, buttons: HudButtonSpec.defaultHud)
+        }
+    }
+
+    func saveHud() {
+        if let data = try? JSONEncoder().encode(hudLayout) {
+            UserDefaults.standard.set(data, forKey: "saved_hud_v1")
+        }
+        syncAllKeymaps()
+    }
+
+    func resetHud() {
+        hudLayout = SavedHudLayout(stickX: 0.15, stickY: 0.74, buttons: HudButtonSpec.defaultHud)
+        selectedBtnId = nil
+        saveHud()
+    }
+
+    func addButton() {
+        let used = Set(hudLayout.buttons.map { $0.bitIndex })
+        guard let freeBit = (0..<32).first(where: { !used.contains($0) }) else { return }
+        let newBtn = HudButtonSpec(
+            id: "C\(freeBit)",
+            bitIndex: freeBit,
+            title: "CUSTOM",
+            xboxTag: "C\(freeBit)",
+            kbTag: "h",
+            xPct: 0.50,
+            yPct: 0.50,
+            size: 64,
+            isRect: false,
+            tone: "blue"
+        )
+        hudLayout.buttons.append(newBtn)
+        selectedBtnId = newBtn.id
+        saveHud()
+    }
+
+    func deleteSelectedButton() {
+        guard let sel = selectedBtnId else { return }
+        hudLayout.buttons.removeAll { $0.id == sel }
+        selectedBtnId = nil
+        saveHud()
+    }
 
     func connect() {
         UserDefaults.standard.set(pcIP, forKey: "pc_ip")
@@ -69,6 +152,7 @@ final class UdpControllerClient: ObservableObject {
                 if case .ready = state {
                     self?.isConnected = true
                     self?.sendModePacket()
+                    self?.syncAllKeymaps()
                 }
             }
         }
@@ -91,7 +175,23 @@ final class UdpControllerClient: ObservableObject {
     func sendModePacket() {
         var bytes: [UInt8] = [2, useXboxMode ? 1 : 0]
         let data = Data(bytes: &bytes, count: 2)
-        connection?.send(content: data, completion: .contentProcessed { _ in })
+        queue.async { [weak self] in
+            self?.connection?.send(content: data, completion: .contentProcessed { _ in })
+        }
+    }
+
+    func syncAllKeymaps() {
+        guard let connection else { return }
+        for btn in hudLayout.buttons {
+            guard btn.bitIndex >= 0 && btn.bitIndex < 32 else { continue }
+            var pkt = Data([3, UInt8(btn.bitIndex)])
+            if let ascii = btn.kbTag.lowercased().data(using: .utf8) {
+                pkt.append(ascii.prefix(16))
+            }
+            queue.async {
+                connection.send(content: pkt, completion: .contentProcessed { _ in })
+            }
+        }
     }
 
     private func startMotion() {
@@ -99,22 +199,24 @@ final class UdpControllerClient: ObservableObject {
         motion.deviceMotionUpdateInterval = 1.0 / 200.0
         motion.startDeviceMotionUpdates(to: .main) { [weak self] data, _ in
             guard let self, self.gyroEnabled, let rr = data?.rotationRate else { return }
-            // Convert rad/s -> deg/s
             let radToDeg: Double = 180.0 / .pi
-            let yaw = rr.z * radToDeg
-            let pitch = rr.x * radToDeg
+            let orient = UIApplication.shared.connectedScenes
+                .compactMap { ($0 as? UIWindowScene)?.interfaceOrientation }
+                .first ?? .landscapeRight
+
+            let rawYaw = (orient == .landscapeLeft ? -rr.x : rr.x) * radToDeg
+            let rawPitch = (orient == .landscapeLeft ? -rr.y : rr.y) * radToDeg
             let dz = 1.0
-            let cleanYaw = abs(yaw) > dz ? yaw : 0
-            let cleanPitch = abs(pitch) > dz ? pitch : 0
+            let cleanYaw = abs(rawYaw) > dz ? rawYaw : 0
+            let cleanPitch = abs(rawPitch) > dz ? rawPitch : 0
 
             let mult = self.gyroSpeed / 50.0
+            let ySign = self.invertGyroY ? 1.0 : -1.0
             if self.useXboxMode {
                 self.pendingGyroX = Float(max(-1.0, min(1.0, (-cleanYaw / 120.0) * mult)))
-                let ySign = self.invertGyroY ? 1.0 : -1.0
                 self.pendingGyroY = Float(max(-1.0, min(1.0, (ySign * cleanPitch / 120.0) * mult)))
             } else {
                 self.pendingGyroX += Float(-cleanYaw * 0.14 * mult)
-                let ySign = self.invertGyroY ? 1.0 : -1.0
                 self.pendingGyroY += Float(ySign * cleanPitch * 0.14 * mult)
             }
             self.sendNow()
@@ -122,15 +224,19 @@ final class UdpControllerClient: ObservableObject {
     }
 
     func sendNow() {
-        queue.async { [weak self] in
-            self?.flushPacket()
+        if Thread.isMainThread {
+            flushPacket()
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                self?.flushPacket()
+            }
         }
     }
 
     private func startSendLoop() {
         timer?.cancel()
-        let t = DispatchSource.makeTimerSource(queue: queue)
-        t.schedule(deadline: .now(), repeating: .milliseconds(4)) // 250Hz over USB UDP
+        let t = DispatchSource.makeTimerSource(queue: .main)
+        t.schedule(deadline: .now(), repeating: .milliseconds(4))
         t.setEventHandler { [weak self] in
             self?.flushPacket()
         }
@@ -160,7 +266,8 @@ final class UdpControllerClient: ObservableObject {
             Int16(max(-32767, min(32767, Int(v.rounded()))))
         }
 
-        var packet = Data(capacity: 14)
+        // 16-byte packet: <BhhhhIBH
+        var packet = Data(capacity: 16)
         var msgType: UInt8 = 1
         var lx16 = clamp16(lx * 32767).littleEndian
         var ly16 = clamp16(ly * 32767).littleEndian
@@ -189,12 +296,14 @@ final class UdpControllerClient: ObservableObject {
         packet.append(&gyroMode, count: 1)
         withUnsafeBytes(of: &s) { packet.append(contentsOf: $0) }
 
-        connection.send(content: packet, completion: .contentProcessed { _ in })
+        queue.async {
+            connection.send(content: packet, completion: .contentProcessed { _ in })
+        }
     }
 }
 
 final class HudButtonView: UIView {
-    let spec: HudButtonSpec
+    var spec: HudButtonSpec
     private let titleLbl = UILabel()
     private let badgeLbl = UILabel()
     var activeTouches = Set<ObjectIdentifier>()
@@ -204,20 +313,12 @@ final class HudButtonView: UIView {
         super.init(frame: .zero)
         backgroundColor = UIColor(red: 0.08, green: 0.11, blue: 0.16, alpha: 0.88)
         layer.borderWidth = 2
-        layer.borderColor = spec.borderColor.cgColor
-        layer.cornerRadius = spec.isRect ? 12 : spec.size / 2
 
-        titleLbl.text = spec.title
-        titleLbl.font = .boldSystemFont(ofSize: max(7, min(20, spec.size * 0.18)))
         titleLbl.textColor = .white
         titleLbl.textAlignment = .center
-        titleLbl.isHidden = spec.size < 26
 
-        badgeLbl.text = spec.kbTag
-        badgeLbl.font = .boldSystemFont(ofSize: max(6, min(14, spec.size * 0.13)))
         badgeLbl.textColor = UIColor(red: 0.58, green: 0.77, blue: 0.99, alpha: 1)
         badgeLbl.textAlignment = .center
-        badgeLbl.isHidden = spec.size < 38
 
         let stack = UIStackView(arrangedSubviews: [titleLbl, badgeLbl])
         stack.axis = .vertical
@@ -229,17 +330,39 @@ final class HudButtonView: UIView {
             stack.centerXAnchor.constraint(equalTo: centerXAnchor),
             stack.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
+        applySpec(spec, useXbox: false, editMode: false, isSelected: false)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func updateMode(useXbox: Bool) {
-        badgeLbl.text = useXbox ? spec.xboxTag : spec.kbTag
+    func applySpec(_ spec: HudButtonSpec, useXbox: Bool, editMode: Bool, isSelected: Bool) {
+        self.spec = spec
+        clipsToBounds = true
+        layer.cornerRadius = spec.isRect ? min(14, spec.size * 0.2) : spec.size / 2
+
+        if isSelected && editMode {
+            layer.borderColor = UIColor.systemGreen.cgColor
+            layer.borderWidth = 3
+        } else if editMode {
+            layer.borderColor = UIColor.systemOrange.cgColor
+            layer.borderWidth = 2
+        } else {
+            layer.borderColor = spec.uiColor.cgColor
+            layer.borderWidth = 2
+        }
+
+        titleLbl.text = spec.title
+        titleLbl.font = .boldSystemFont(ofSize: max(7, min(20, spec.size * 0.18)))
+        titleLbl.isHidden = spec.size < 26
+
+        badgeLbl.text = useXbox ? spec.xboxTag : spec.kbTag.uppercased()
+        badgeLbl.font = .boldSystemFont(ofSize: max(6, min(14, spec.size * 0.13)))
+        badgeLbl.isHidden = spec.size < 38
     }
 
     func setPressed(_ pressed: Bool) {
         backgroundColor = pressed
-            ? spec.borderColor.withAlphaComponent(0.38)
+            ? spec.uiColor.withAlphaComponent(0.38)
             : UIColor(red: 0.08, green: 0.11, blue: 0.16, alpha: 0.88)
         transform = pressed ? CGAffineTransform(scaleX: 0.92, y: 0.92) : .identity
     }
@@ -252,25 +375,8 @@ final class GamepadCanvasView: UIView {
     private var buttonViews: [HudButtonView] = []
     private var stickTouch: ObjectIdentifier?
     private var lookTouch: ObjectIdentifier?
+    private var dragBtnTouch: (touch: ObjectIdentifier, btnId: String)?
     private let haptics = UIImpactFeedbackGenerator(style: .light)
-
-    private let specs: [HudButtonSpec] = [
-        .init(bit: .rt,    title: "FIRE",    xboxTag: "RT",   kbTag: "LMB",   xPct: 0.21, yPct: 0.20, size: 215, isRect: true,  borderColor: .systemRed),
-        .init(bit: .lt,    title: "AIM",     xboxTag: "LT",   kbTag: "RMB",   xPct: 0.75, yPct: 0.21, size: 200, isRect: true,  borderColor: .systemOrange),
-        .init(bit: .a,     title: "JUMP",    xboxTag: "A",    kbTag: "SPACE", xPct: 0.93, yPct: 0.52, size: 165, isRect: false, borderColor: .systemGreen),
-        .init(bit: .b,     title: "CROUCH",  xboxTag: "B",    kbTag: "C",     xPct: 0.81, yPct: 0.83, size: 140, isRect: false, borderColor: .systemRed),
-        .init(bit: .l3,    title: "SPRINT",  xboxTag: "L3",   kbTag: "SHIFT", xPct: 0.16, yPct: 0.53, size: 56,  isRect: true,  borderColor: .systemBlue),
-        .init(bit: .left,  title: "INSPECT", xboxTag: "D-L",  kbTag: "1",     xPct: 0.55, yPct: 0.19, size: 46,  isRect: true,  borderColor: .darkGray),
-        .init(bit: .lb,    title: "SKILL 2", xboxTag: "LB",   kbTag: "Q",     xPct: 0.61, yPct: 0.34, size: 72,  isRect: false, borderColor: .systemBlue),
-        .init(bit: .rb,    title: "SKILLS",  xboxTag: "RB",   kbTag: "F",     xPct: 0.70, yPct: 0.48, size: 62,  isRect: false, borderColor: .systemBlue),
-        .init(bit: .x,     title: "RELOAD",  xboxTag: "X",    kbTag: "R",     xPct: 0.49, yPct: 0.74, size: 52,  isRect: false, borderColor: .systemBlue),
-        .init(bit: .y,     title: "WEAPON",  xboxTag: "Y",    kbTag: "E",     xPct: 0.49, yPct: 0.88, size: 112, isRect: true,  borderColor: .systemYellow),
-        .init(bit: .up,    title: "MEDS",    xboxTag: "D-UP", kbTag: "4",     xPct: 0.37, yPct: 0.86, size: 50,  isRect: true,  borderColor: .darkGray),
-        .init(bit: .right, title: "THROW",   xboxTag: "D-R",  kbTag: "G",     xPct: 0.61, yPct: 0.86, size: 50,  isRect: true,  borderColor: .darkGray),
-        .init(bit: .start, title: "MENU",    xboxTag: "MENU", kbTag: "ESC",   xPct: 0.50, yPct: 0.86, size: 40,  isRect: true,  borderColor: .darkGray),
-        .init(bit: .down,  title: "EMOTE",   xboxTag: "D-DN", kbTag: "2",     xPct: 0.36, yPct: 0.36, size: 16,  isRect: false, borderColor: .darkGray),
-        .init(bit: .r3,    title: "MARK",    xboxTag: "R3",   kbTag: "V",     xPct: 0.40, yPct: 0.31, size: 24,  isRect: false, borderColor: .systemBlue),
-    ]
 
     init(client: UdpControllerClient) {
         self.client = client
@@ -290,32 +396,53 @@ final class GamepadCanvasView: UIView {
         stickKnob.isUserInteractionEnabled = false
         addSubview(stickKnob)
 
-        for spec in specs {
-            let bv = HudButtonView(spec: spec)
-            bv.isUserInteractionEnabled = false
-            bv.updateMode(useXbox: client.useXboxMode)
-            addSubview(bv)
-            buttonViews.append(bv)
-        }
+        syncWithClient()
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func refreshModeBadges() {
-        buttonViews.forEach { $0.updateMode(useXbox: client.useXboxMode) }
+    func syncWithClient() {
+        let specs = client.hudLayout.buttons
+        if buttonViews.map({ $0.spec.id }) != specs.map({ $0.id }) {
+            buttonViews.forEach { $0.removeFromSuperview() }
+            buttonViews.removeAll()
+            for spec in specs {
+                let bv = HudButtonView(spec: spec)
+                bv.isUserInteractionEnabled = false
+                addSubview(bv)
+                buttonViews.append(bv)
+            }
+        }
+        for (i, spec) in specs.enumerated() where i < buttonViews.count {
+            buttonViews[i].applySpec(
+                spec,
+                useXbox: client.useXboxMode,
+                editMode: client.editMode,
+                isSelected: client.selectedBtnId == spec.id
+            )
+        }
+        stickOuter.layer.borderColor = client.editMode
+            ? UIColor.systemOrange.cgColor
+            : UIColor(white: 0.28, alpha: 1).cgColor
+        setNeedsLayout()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         let w = bounds.width
         let h = bounds.height
-        stickOuter.frame = CGRect(x: w * 0.15 - 76, y: h * 0.74 - 76, width: 152, height: 152)
+        stickOuter.frame = CGRect(
+            x: w * client.hudLayout.stickX - 76,
+            y: h * client.hudLayout.stickY - 76,
+            width: 152,
+            height: 152
+        )
         if stickTouch == nil {
             stickKnob.center = stickOuter.center
             stickKnob.bounds = CGRect(x: 0, y: 0, width: 60, height: 60)
         }
         for bv in buttonViews {
-            let bh = bv.spec.isRect ? bv.spec.size * 0.68 : bv.spec.size
+            let bh = bv.spec.isRect ? max(10, bv.spec.size * 0.68) : bv.spec.size
             bv.frame = CGRect(
                 x: w * bv.spec.xPct - bv.spec.size / 2,
                 y: h * bv.spec.yPct - bh / 2,
@@ -330,10 +457,24 @@ final class GamepadCanvasView: UIView {
             let id = ObjectIdentifier(t)
             let pt = t.location(in: self)
 
+            if client.editMode {
+                if let bv = buttonViews.last(where: { $0.frame.insetBy(dx: -8, dy: -8).contains(pt) }) {
+                    dragBtnTouch = (id, bv.spec.id)
+                    DispatchQueue.main.async { self.client.selectedBtnId = bv.spec.id }
+                    continue
+                }
+                if stickOuter.frame.contains(pt) {
+                    stickTouch = id
+                    continue
+                }
+                DispatchQueue.main.async { self.client.selectedBtnId = nil }
+                continue
+            }
+
             if let bv = buttonViews.last(where: { $0.frame.contains(pt) }) {
                 bv.activeTouches.insert(id)
                 bv.setPressed(true)
-                client.buttonMask |= UInt16(1 << bv.spec.bit.rawValue)
+                client.buttonMask |= UInt32(1 << bv.spec.bitIndex)
                 haptics.impactOccurred()
                 continue
             }
@@ -348,10 +489,33 @@ final class GamepadCanvasView: UIView {
                 lookTouch = id
             }
         }
-        client.sendNow()
+        if !client.editMode { client.sendNow() }
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        let w = max(1, bounds.width)
+        let h = max(1, bounds.height)
+
+        if client.editMode {
+            for t in touches {
+                let id = ObjectIdentifier(t)
+                let pt = t.location(in: self)
+                if let drag = dragBtnTouch, drag.touch == id,
+                   let idx = client.hudLayout.buttons.firstIndex(where: { $0.id == drag.btnId }) {
+                    let nx = max(0.05, min(0.95, pt.x / w))
+                    let ny = max(0.08, min(0.92, pt.y / h))
+                    client.hudLayout.buttons[idx].xPct = nx
+                    client.hudLayout.buttons[idx].yPct = ny
+                    setNeedsLayout()
+                } else if id == stickTouch {
+                    client.hudLayout.stickX = max(0.08, min(0.45, pt.x / w))
+                    client.hudLayout.stickY = max(0.15, min(0.88, pt.y / h))
+                    setNeedsLayout()
+                }
+            }
+            return
+        }
+
         let sMult = Float(client.swipeSpeed / 50.0)
         for t in touches {
             let id = ObjectIdentifier(t)
@@ -389,6 +553,23 @@ final class GamepadCanvasView: UIView {
     }
 
     private func endTouches(_ touches: Set<UITouch>) {
+        if client.editMode {
+            var changed = false
+            for t in touches {
+                let id = ObjectIdentifier(t)
+                if dragBtnTouch?.touch == id {
+                    dragBtnTouch = nil
+                    changed = true
+                }
+                if id == stickTouch {
+                    stickTouch = nil
+                    changed = true
+                }
+            }
+            if changed { client.saveHud() }
+            return
+        }
+
         for t in touches {
             let id = ObjectIdentifier(t)
             if id == stickTouch {
@@ -406,7 +587,7 @@ final class GamepadCanvasView: UIView {
                 bv.activeTouches.remove(id)
                 if bv.activeTouches.isEmpty {
                     bv.setPressed(false)
-                    client.buttonMask &= ~UInt16(1 << bv.spec.bit.rawValue)
+                    client.buttonMask &= ~UInt32(1 << bv.spec.bitIndex)
                 }
             }
         }
@@ -437,13 +618,18 @@ struct GamepadRepresentable: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: GamepadCanvasView, context: Context) {
-        uiView.refreshModeBadges()
+        uiView.syncWithClient()
     }
 }
 
 struct ContentView: View {
     @StateObject private var client = UdpControllerClient()
     @State private var showGyroSpeed = false
+
+    private var selectedIndex: Int? {
+        guard let sel = client.selectedBtnId else { return nil }
+        return client.hudLayout.buttons.firstIndex(where: { $0.id == sel })
+    }
 
     var body: some View {
         if !client.isConnected {
@@ -479,43 +665,55 @@ struct ContentView: View {
         } else {
             ZStack(alignment: .top) {
                 VStack(spacing: 0) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 6) {
                         Circle().fill(Color.green).frame(width: 8, height: 8)
                         Text("UDP Live").font(.caption2.bold()).foregroundColor(.white).lineLimit(1)
                         Spacer()
+
                         Button(client.useXboxMode ? "Mode: Xbox 360" : "Mode: Mouse+KB") {
                             client.useXboxMode.toggle()
                             client.sendModePacket()
                         }
-                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .padding(.horizontal, 7).padding(.vertical, 4)
                         .background(Color.blue.opacity(0.25)).foregroundColor(.white)
                         .cornerRadius(6).font(.caption2.bold()).lineLimit(1)
 
                         Button(client.gyroEnabled ? "Gyro: ON" : "Gyro: OFF") {
                             client.gyroEnabled.toggle()
                         }
-                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .padding(.horizontal, 7).padding(.vertical, 4)
                         .background((client.gyroEnabled ? Color.blue : Color.gray).opacity(0.35)).foregroundColor(.white)
                         .cornerRadius(6).font(.caption2.bold()).lineLimit(1)
 
                         Button(client.touchLookEnabled ? "Swipe: ON" : "Swipe: OFF") {
                             client.touchLookEnabled.toggle()
                         }
-                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .padding(.horizontal, 7).padding(.vertical, 4)
                         .background((client.touchLookEnabled ? Color.blue : Color.gray).opacity(0.35)).foregroundColor(.white)
                         .cornerRadius(6).font(.caption2.bold()).lineLimit(1)
 
                         Button("Sens (\(Int(client.gyroSpeed))/\(Int(client.swipeSpeed)))") {
                             showGyroSpeed.toggle()
                         }
-                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .padding(.horizontal, 7).padding(.vertical, 4)
                         .background((showGyroSpeed ? Color.orange : Color.blue).opacity(0.35)).foregroundColor(.white)
+                        .cornerRadius(6).font(.caption2.bold()).lineLimit(1)
+
+                        Button(client.editMode ? "Done" : "Edit HUD") {
+                            client.editMode.toggle()
+                            if !client.editMode {
+                                client.selectedBtnId = nil
+                                client.saveHud()
+                            }
+                        }
+                        .padding(.horizontal, 7).padding(.vertical, 4)
+                        .background((client.editMode ? Color.orange : Color.gray).opacity(0.4)).foregroundColor(.white)
                         .cornerRadius(6).font(.caption2.bold()).lineLimit(1)
 
                         Button("Disconnect") {
                             client.disconnect()
                         }
-                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .padding(.horizontal, 7).padding(.vertical, 4)
                         .background(Color.red.opacity(0.4)).foregroundColor(.white)
                         .cornerRadius(6).font(.caption2.bold()).lineLimit(1)
                     }
@@ -556,10 +754,85 @@ struct ContentView: View {
                     }
                     .padding(12)
                     .frame(width: 280)
-                    .background(Color.black.opacity(0.88))
+                    .background(Color.black.opacity(0.9))
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.blue.opacity(0.6), lineWidth: 1))
                     .cornerRadius(12)
-                    .padding(.top, 46)
+                    .padding(.top, 42)
+                }
+
+                if client.editMode {
+                    VStack {
+                        Spacer()
+                        HStack(spacing: 8) {
+                            Button("+ Add") { client.addButton() }
+                                .padding(.horizontal, 8).padding(.vertical, 5)
+                                .background(Color.blue).foregroundColor(.white)
+                                .cornerRadius(6).font(.caption2.bold())
+
+                            if let idx = selectedIndex {
+                                TextField("Label", text: Binding(
+                                    get: { client.hudLayout.buttons[idx].title },
+                                    set: {
+                                        client.hudLayout.buttons[idx].title = $0.uppercased()
+                                        client.saveHud()
+                                    }
+                                ))
+                                .textFieldStyle(.roundedBorder)
+                                .frame(width: 72)
+                                .font(.caption2)
+
+                                TextField("Key", text: Binding(
+                                    get: { client.hudLayout.buttons[idx].kbTag },
+                                    set: {
+                                        client.hudLayout.buttons[idx].kbTag = $0.lowercased()
+                                        client.saveHud()
+                                    }
+                                ))
+                                .textFieldStyle(.roundedBorder)
+                                .frame(width: 56)
+                                .font(.caption2)
+
+                                Text("\(Int(client.hudLayout.buttons[idx].size))px")
+                                    .font(.caption2.bold()).foregroundColor(.white)
+                                Slider(value: Binding(
+                                    get: { Double(client.hudLayout.buttons[idx].size) },
+                                    set: {
+                                        client.hudLayout.buttons[idx].size = CGFloat($0)
+                                        client.saveHud()
+                                    }
+                                ), in: 12...240, step: 2)
+                                .frame(width: 110)
+
+                                Button("Shape") {
+                                    client.hudLayout.buttons[idx].isRect.toggle()
+                                    client.saveHud()
+                                }
+                                .padding(.horizontal, 7).padding(.vertical, 5)
+                                .background(Color.gray.opacity(0.5)).foregroundColor(.white)
+                                .cornerRadius(6).font(.caption2.bold())
+
+                                Button("Del") { client.deleteSelectedButton() }
+                                    .padding(.horizontal, 7).padding(.vertical, 5)
+                                    .background(Color.red.opacity(0.8)).foregroundColor(.white)
+                                    .cornerRadius(6).font(.caption2.bold())
+                            } else {
+                                Text("Tap a button to edit • Drag to move")
+                                    .font(.caption2)
+                                    .foregroundColor(.gray)
+                            }
+
+                            Button("Reset") { client.resetHud() }
+                                .padding(.horizontal, 7).padding(.vertical, 5)
+                                .background(Color.orange.opacity(0.7)).foregroundColor(.black)
+                                .cornerRadius(6).font(.caption2.bold())
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.black.opacity(0.92))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.orange, lineWidth: 1))
+                        .cornerRadius(10)
+                        .padding(.bottom, 8)
+                    }
                 }
             }
         }
@@ -567,7 +840,7 @@ struct ContentView: View {
 }
 
 @main
-struct ControllerApp: App {
+struct PhoneGyroControllerApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
