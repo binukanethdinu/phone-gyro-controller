@@ -4,6 +4,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 #[cfg(windows)]
+use vigem_client::{Client as VigemClient, TargetId, XButtons, XGamepad, Xbox360Wired};
+
+#[cfg(windows)]
 mod win_input {
     use std::mem::size_of;
 
@@ -15,6 +18,8 @@ mod win_input {
     pub const MOUSEEVENTF_LEFTUP: u32 = 0x0004;
     pub const MOUSEEVENTF_RIGHTDOWN: u32 = 0x0008;
     pub const MOUSEEVENTF_RIGHTUP: u32 = 0x0010;
+    pub const MOUSEEVENTF_MIDDLEDOWN: u32 = 0x0020;
+    pub const MOUSEEVENTF_MIDDLEUP: u32 = 0x0040;
 
     pub const KEYEVENTF_KEYUP: u32 = 0x0002;
     pub const KEYEVENTF_SCANCODE: u32 = 0x0008;
@@ -164,34 +169,80 @@ enum Bind {
     Key(u16),
     Lmb,
     Rmb,
+    Mmb,
 }
 
-// Button bit indices matching iOS app & web app (0..15)
-fn bit_to_bind(bit: usize) -> Option<Bind> {
-    match bit {
-        0 => Some(Bind::Key(0x39)),  // A -> Space (Jump)
-        1 => Some(Bind::Key(0x2E)),  // B -> C (Crouch)
-        2 => Some(Bind::Key(0x13)),  // X -> R (Reload)
-        3 => Some(Bind::Key(0x12)),  // Y -> E (Weapon)
-        4 => Some(Bind::Key(0x10)),  // LB -> Q (Skill 2)
-        5 => Some(Bind::Key(0x21)),  // RB -> F (Skills)
-        6 => Some(Bind::Rmb),        // LT -> Right Click (Aim)
-        7 => Some(Bind::Lmb),        // RT -> Left Click (Fire)
-        8 => Some(Bind::Key(0x0F)),  // BACK -> Tab
-        9 => Some(Bind::Key(0x01)),  // START -> Esc (Menu)
-        10 => Some(Bind::Key(0x05)), // D-UP -> 4 (Meds)
-        11 => Some(Bind::Key(0x03)), // D-DN -> 2 (Emote)
-        12 => Some(Bind::Key(0x02)), // D-L -> 1 (Inspect)
-        13 => Some(Bind::Key(0x22)), // D-R -> G (Throw)
-        14 => Some(Bind::Key(0x2A)), // L3 -> LShift (Sprint)
-        15 => Some(Bind::Key(0x2F)), // R3 -> V (Mark)
+fn parse_bind(name: &str) -> Option<Bind> {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "lmb" | "left_click" => Some(Bind::Lmb),
+        "rmb" | "right_click" => Some(Bind::Rmb),
+        "mmb" | "middle_click" => Some(Bind::Mmb),
+        "esc" | "escape" => Some(Bind::Key(0x01)),
+        "1" => Some(Bind::Key(0x02)), "2" => Some(Bind::Key(0x03)), "3" => Some(Bind::Key(0x04)),
+        "4" => Some(Bind::Key(0x05)), "5" => Some(Bind::Key(0x06)), "6" => Some(Bind::Key(0x07)),
+        "7" => Some(Bind::Key(0x08)), "8" => Some(Bind::Key(0x09)), "9" => Some(Bind::Key(0x0A)),
+        "0" => Some(Bind::Key(0x0B)), "tab" => Some(Bind::Key(0x0F)),
+        "q" => Some(Bind::Key(0x10)), "w" => Some(Bind::Key(0x11)), "e" => Some(Bind::Key(0x12)),
+        "r" => Some(Bind::Key(0x13)), "t" => Some(Bind::Key(0x14)), "y" => Some(Bind::Key(0x15)),
+        "u" => Some(Bind::Key(0x16)), "i" => Some(Bind::Key(0x17)), "o" => Some(Bind::Key(0x18)),
+        "p" => Some(Bind::Key(0x19)), "a" => Some(Bind::Key(0x1E)), "s" => Some(Bind::Key(0x1F)),
+        "d" => Some(Bind::Key(0x20)), "f" => Some(Bind::Key(0x21)), "g" => Some(Bind::Key(0x22)),
+        "h" => Some(Bind::Key(0x23)), "j" => Some(Bind::Key(0x24)), "k" => Some(Bind::Key(0x25)),
+        "l" => Some(Bind::Key(0x26)), "shift" | "lshift" => Some(Bind::Key(0x2A)),
+        "z" => Some(Bind::Key(0x2C)), "x" => Some(Bind::Key(0x2D)), "c" => Some(Bind::Key(0x2E)),
+        "v" => Some(Bind::Key(0x2F)), "b" => Some(Bind::Key(0x30)), "n" => Some(Bind::Key(0x31)),
+        "m" => Some(Bind::Key(0x32)), "ctrl" | "lctrl" => Some(Bind::Key(0x1D)),
+        "alt" | "lalt" => Some(Bind::Key(0x38)), "space" => Some(Bind::Key(0x39)),
+        "f1" => Some(Bind::Key(0x3B)), "f2" => Some(Bind::Key(0x3C)), "f3" => Some(Bind::Key(0x3D)),
+        "f4" => Some(Bind::Key(0x3E)), "f5" => Some(Bind::Key(0x3F)), "f6" => Some(Bind::Key(0x40)),
+        "f7" => Some(Bind::Key(0x41)), "f8" => Some(Bind::Key(0x42)), "f9" => Some(Bind::Key(0x43)),
+        "f10" => Some(Bind::Key(0x44)), "f11" => Some(Bind::Key(0x57)), "f12" => Some(Bind::Key(0x58)),
         _ => None,
     }
+}
+
+fn default_binds() -> [Option<Bind>; 32] {
+    let mut arr = [None; 32];
+    arr[0] = Some(Bind::Key(0x39));  // A -> Space
+    arr[1] = Some(Bind::Key(0x2E));  // B -> C
+    arr[2] = Some(Bind::Key(0x13));  // X -> R
+    arr[3] = Some(Bind::Key(0x12));  // Y -> E
+    arr[4] = Some(Bind::Key(0x10));  // LB -> Q
+    arr[5] = Some(Bind::Key(0x21));  // RB -> F
+    arr[6] = Some(Bind::Rmb);        // LT -> RMB
+    arr[7] = Some(Bind::Lmb);        // RT -> LMB
+    arr[8] = Some(Bind::Key(0x0F));  // BACK -> Tab
+    arr[9] = Some(Bind::Key(0x01));  // START -> Esc
+    arr[10] = Some(Bind::Key(0x05)); // UP -> 4
+    arr[11] = Some(Bind::Key(0x03)); // DOWN -> 2
+    arr[12] = Some(Bind::Key(0x02)); // LEFT -> 1
+    arr[13] = Some(Bind::Key(0x22)); // RIGHT -> G
+    arr[14] = Some(Bind::Key(0x2A)); // L3 -> Shift
+    arr[15] = Some(Bind::Key(0x2F)); // R3 -> V
+    arr
 }
 
 fn main() {
     #[cfg(windows)]
     win_input::enable_1ms_timer();
+
+    #[cfg(windows)]
+    let mut xbox_target: Option<Xbox360Wired<VigemClient>> = match VigemClient::connect() {
+        Ok(c) => {
+            let mut target = Xbox360Wired::new(c, TargetId::XBOX360_WIRED);
+            if target.plugin().is_ok() && target.wait_ready().is_ok() {
+                println!("[Input] Virtual Xbox 360 controller initialized (ViGEmBus)!");
+                Some(target)
+            } else {
+                println!("[Input] ViGEmBus plugin failed; Mouse+KB only.");
+                None
+            }
+        }
+        Err(_) => {
+            println!("[Input] ViGEmBus not found; Mouse+KB only.");
+            None
+        }
+    };
 
     let sock = UdpSocket::bind("0.0.0.0:8445").expect("Failed to bind UDP port 8445");
     println!("============================================================");
@@ -246,23 +297,102 @@ fn main() {
     let wasd_scans: [u16; 4] = [0x11, 0x1E, 0x1F, 0x20];
     let mut pkt_count: u64 = 0;
     let mut last_log = Instant::now();
+    let mut phone_xbox_mode = false;
+    let mut binds = default_binds();
 
     loop {
         let (len, _src) = match sock.recv_from(&mut buf) {
             Ok(v) => v,
             Err(_) => continue,
         };
+        if len >= 2 && buf[0] == 2 {
+            phone_xbox_mode = buf[1] == 1;
+            println!(
+                "[Mode] Switched to {}.",
+                if phone_xbox_mode { "Xbox 360 (ViGEmBus)" } else { "Mouse+KB (1000Hz SendInput)" }
+            );
+            continue;
+        }
+        if len >= 3 && buf[0] == 3 {
+            let bit = buf[1] as usize;
+            if bit < 32 {
+                if let Ok(key_str) = std::str::from_utf8(&buf[2..len]) {
+                    if let Some(b) = parse_bind(key_str) {
+                        binds[bit] = Some(b);
+                    }
+                }
+            }
+            continue;
+        }
         if len < 2 || buf[0] != 1 {
             continue;
         }
         if len != 14 && len != 16 {
             continue;
         }
+        if len == 16 && (buf[13] == 0 || buf[13] == 1) {
+            let pkt_xbox = buf[13] == 1;
+            if pkt_xbox != phone_xbox_mode {
+                phone_xbox_mode = pkt_xbox;
+                println!(
+                    "[Mode] Synced to {}.",
+                    if phone_xbox_mode { "Xbox 360 (ViGEmBus)" } else { "Mouse+KB (1000Hz SendInput)" }
+                );
+            }
+        }
 
-        let lx = i16::from_le_bytes([buf[1], buf[2]]) as f64 / 32767.0;
-        let ly = i16::from_le_bytes([buf[3], buf[4]]) as f64 / 32767.0;
-        let gx = i16::from_le_bytes([buf[5], buf[6]]) as f64 / 100.0;
-        let gy = i16::from_le_bytes([buf[7], buf[8]]) as f64 / 100.0;
+        let lx_raw = i16::from_le_bytes([buf[1], buf[2]]);
+        let ly_raw = i16::from_le_bytes([buf[3], buf[4]]);
+        let gx_raw = i16::from_le_bytes([buf[5], buf[6]]);
+        let gy_raw = i16::from_le_bytes([buf[7], buf[8]]);
+
+        let lx = lx_raw as f64 / 32767.0;
+        let ly = ly_raw as f64 / 32767.0;
+        let gx = gx_raw as f64 / 100.0;
+        let gy = gy_raw as f64 / 100.0;
+
+        if phone_xbox_mode {
+            let btns = if len == 14 {
+                u16::from_le_bytes([buf[9], buf[10]]) as u32
+            } else {
+                u32::from_le_bytes([buf[9], buf[10], buf[11], buf[12]])
+            };
+            #[cfg(windows)]
+            if let Some(ref mut target) = xbox_target {
+                let mut xmask: u16 = 0;
+                if (btns & (1 << 0)) != 0 { xmask |= 0x1000; }  // A
+                if (btns & (1 << 1)) != 0 { xmask |= 0x2000; }  // B
+                if (btns & (1 << 2)) != 0 { xmask |= 0x4000; }  // X
+                if (btns & (1 << 3)) != 0 { xmask |= 0x8000; }  // Y
+                if (btns & (1 << 4)) != 0 { xmask |= 0x0100; }  // LB
+                if (btns & (1 << 5)) != 0 { xmask |= 0x0200; }  // RB
+                if (btns & (1 << 8)) != 0 { xmask |= 0x0020; }  // BACK
+                if (btns & (1 << 9)) != 0 { xmask |= 0x0010; }  // START
+                if (btns & (1 << 10)) != 0 { xmask |= 0x0001; } // UP
+                if (btns & (1 << 11)) != 0 { xmask |= 0x0002; } // DOWN
+                if (btns & (1 << 12)) != 0 { xmask |= 0x0004; } // LEFT
+                if (btns & (1 << 13)) != 0 { xmask |= 0x0008; } // RIGHT
+                if (btns & (1 << 14)) != 0 { xmask |= 0x0040; } // L3
+                if (btns & (1 << 15)) != 0 { xmask |= 0x0080; } // R3
+
+                let gp = XGamepad {
+                    buttons: XButtons(xmask),
+                    left_trigger: if (btns & (1 << 6)) != 0 { 255 } else { 0 },
+                    right_trigger: if (btns & (1 << 7)) != 0 { 255 } else { 0 },
+                    thumb_lx: lx_raw,
+                    thumb_ly: ly_raw.saturating_neg(),
+                    thumb_rx: gx_raw,
+                    thumb_ry: gy_raw.saturating_neg(),
+                };
+                let _ = target.update(&gp);
+            }
+            pkt_count += 1;
+            if last_log.elapsed() >= Duration::from_secs(2) {
+                println!("[Live Rust Xbox360] pkts={} stick=({:.2},{:.2}) btns=0x{:04x}", pkt_count, lx, ly, btns);
+                last_log = Instant::now();
+            }
+            continue;
+        }
 
         let btns = if len == 14 {
             u16::from_le_bytes([buf[9], buf[10]]) as u32
@@ -289,11 +419,11 @@ fn main() {
         // Action buttons
         let changed = btns ^ prev_btns;
         if changed != 0 {
-            for bit in 0..16 {
+            for bit in 0..32 {
                 let mask = 1u32 << bit;
                 if (changed & mask) != 0 {
                     let down = (btns & mask) != 0;
-                    if let Some(bind) = bit_to_bind(bit) {
+                    if let Some(bind) = binds[bit] {
                         #[cfg(windows)]
                         match bind {
                             Bind::Key(sc) => win_input::key_scancode(sc, down),
@@ -306,6 +436,11 @@ fn main() {
                                 win_input::MOUSEEVENTF_RIGHTDOWN
                             } else {
                                 win_input::MOUSEEVENTF_RIGHTUP
+                            }),
+                            Bind::Mmb => win_input::mouse_button(if down {
+                                win_input::MOUSEEVENTF_MIDDLEDOWN
+                            } else {
+                                win_input::MOUSEEVENTF_MIDDLEUP
                             }),
                         }
                     }

@@ -283,7 +283,7 @@ final class UdpControllerClient: ObservableObject {
         }
 
         var mask = buttonMask.littleEndian
-        var gyroMode: UInt8 = 0
+        var gyroMode: UInt8 = useXboxMode ? 1 : 0
         var s = seq.littleEndian
         seq &+= 1
 
