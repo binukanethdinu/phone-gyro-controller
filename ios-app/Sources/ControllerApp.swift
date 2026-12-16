@@ -375,6 +375,7 @@ final class GamepadCanvasView: UIView {
     private var buttonViews: [HudButtonView] = []
     private var stickTouch: ObjectIdentifier?
     private var lookTouch: ObjectIdentifier?
+    private var lastTouchPt: [ObjectIdentifier: CGPoint] = [:]
     private var dragBtnTouch: (touch: ObjectIdentifier, btnId: String)?
     private let haptics = UIImpactFeedbackGenerator(style: .light)
 
@@ -455,6 +456,7 @@ final class GamepadCanvasView: UIView {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         for t in touches {
             let id = ObjectIdentifier(t)
+            lastTouchPt.removeValue(forKey: id)
             let pt = t.location(in: self)
 
             if client.editMode {
@@ -473,6 +475,7 @@ final class GamepadCanvasView: UIView {
 
             if let bv = buttonViews.last(where: { $0.frame.contains(pt) }) {
                 bv.activeTouches.insert(id)
+                lastTouchPt[id] = pt
                 bv.setPressed(true)
                 client.buttonMask |= UInt32(1 << bv.spec.bitIndex)
                 haptics.impactOccurred()
@@ -487,6 +490,7 @@ final class GamepadCanvasView: UIView {
 
             if lookTouch == nil && client.touchLookEnabled {
                 lookTouch = id
+                lastTouchPt[id] = pt
             }
         }
         if !client.editMode { client.sendNow() }
@@ -519,6 +523,7 @@ final class GamepadCanvasView: UIView {
         let sMult = Float(client.swipeSpeed / 50.0)
         for t in touches {
             let id = ObjectIdentifier(t)
+            lastTouchPt.removeValue(forKey: id)
             let samples = event?.coalescedTouches(for: t) ?? [t]
 
             if id == stickTouch {
@@ -526,17 +531,22 @@ final class GamepadCanvasView: UIView {
                     updateStick(at: last.location(in: self))
                 }
             } else if client.touchLookEnabled && (id == lookTouch || buttonViews.contains(where: { $0.activeTouches.contains(id) })) {
+                var sumDx: Float = 0
+                var sumDy: Float = 0
                 for sample in samples {
                     let pt = sample.location(in: self)
-                    let prev = sample.previousLocation(in: self)
-                    let dx = Float(pt.x - prev.x)
-                    let dy = Float(pt.y - prev.y)
+                    let prev = lastTouchPt[id] ?? sample.previousLocation(in: self)
+                    lastTouchPt[id] = pt
+                    sumDx += Float(pt.x - prev.x)
+                    sumDy += Float(pt.y - prev.y)
+                }
+                if sumDx != 0 || sumDy != 0 {
                     if client.useXboxMode {
-                        client.pendingTouchX = max(-1, min(1, (dx / 12) * sMult))
-                        client.pendingTouchY = max(-1, min(1, (dy / 12) * sMult))
+                        client.pendingTouchX = max(-1, min(1, (sumDx / 12) * sMult))
+                        client.pendingTouchY = max(-1, min(1, (sumDy / 12) * sMult))
                     } else {
-                        client.pendingTouchX += dx * 2.2 * sMult
-                        client.pendingTouchY += dy * 2.2 * sMult
+                        client.pendingTouchX += sumDx * 2.2 * sMult
+                        client.pendingTouchY += sumDy * 2.2 * sMult
                     }
                 }
             }
@@ -572,6 +582,7 @@ final class GamepadCanvasView: UIView {
 
         for t in touches {
             let id = ObjectIdentifier(t)
+            lastTouchPt.removeValue(forKey: id)
             if id == stickTouch {
                 stickTouch = nil
                 stickKnob.center = stickOuter.center

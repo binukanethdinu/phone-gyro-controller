@@ -164,6 +164,21 @@ struct MouseAccum {
     rem_y: f64,
 }
 
+#[derive(Default)]
+struct XboxSmooth {
+    active: bool,
+    buttons: u16,
+    lt: u8,
+    rt: u8,
+    lx: i16,
+    ly: i16,
+    target_rx: f64,
+    target_ry: f64,
+    smooth_rx: f64,
+    smooth_ry: f64,
+    last_pkt: Option<Instant>,
+}
+
 #[derive(Clone, Copy)]
 enum Bind {
     Key(u16),
@@ -226,6 +241,17 @@ fn main() {
     #[cfg(windows)]
     win_input::enable_1ms_timer();
 
+    let sock = UdpSocket::bind("0.0.0.0:8445").expect("Failed to bind UDP port 8445");
+    println!("============================================================");
+    println!("  GYROPAD RUST 1000Hz UDP SERVER (G-SYNC ZERO-JITTER)");
+    println!("============================================================");
+    println!("  Listening on UDP 0.0.0.0:8445");
+    println!("  Run as Administrator if your game runs elevated.");
+    println!("  Press Ctrl+C to stop.");
+    println!("============================================================");
+
+    let accum = Arc::new(Mutex::new(MouseAccum::default()));
+    let accum_thread = Arc::clone(&accum);
     #[cfg(windows)]
     let mut xbox_target: Option<Xbox360Wired<VigemClient>> = match VigemClient::connect() {
         Ok(c) => {
@@ -244,29 +270,23 @@ fn main() {
         }
     };
 
-    let sock = UdpSocket::bind("0.0.0.0:8445").expect("Failed to bind UDP port 8445");
-    println!("============================================================");
-    println!("  GYROPAD RUST 1000Hz UDP SERVER (G-SYNC ZERO-JITTER)");
-    println!("============================================================");
-    println!("  Listening on UDP 0.0.0.0:8445");
-    println!("  Run as Administrator if your game runs elevated.");
-    println!("  Press Ctrl+C to stop.");
-    println!("============================================================");
+    let xbox_state = Arc::new(Mutex::new(XboxSmooth::default()));
+    let xbox_thread = Arc::clone(&xbox_state);
 
-    let accum = Arc::new(Mutex::new(MouseAccum::default()));
-    let accum_thread = Arc::clone(&accum);
-
-    // 1000Hz (1ms) SendInput mouse smoother thread
+    // 1000Hz (1ms) SendInput + 500Hz ViGEmBus Xbox smoother thread
     thread::spawn(move || {
         let mut next_tick = Instant::now();
+        let mut tick_count: u64 = 0;
         loop {
             next_tick += Duration::from_micros(1000);
+            tick_count += 1;
+
             let mut dx_i = 0i32;
             let mut dy_i = 0i32;
             {
                 let mut a = accum_thread.lock().unwrap();
-                let sx = a.target_x * 0.78;
-                let sy = a.target_y * 0.78;
+                let sx = a.target_x * 0.24;
+                let sy = a.target_y * 0.24;
                 a.target_x -= sx;
                 a.target_y -= sy;
                 a.rem_x += sx;
@@ -280,6 +300,38 @@ fn main() {
             #[cfg(windows)]
             if dx_i != 0 || dy_i != 0 {
                 win_input::move_mouse_rel(dx_i, dy_i);
+            }
+
+            // Update Virtual Xbox 360 at 500Hz (every 2ms) with smooth EMA + anti-deadzone
+            if tick_count % 2 == 0 {
+                #[cfg(windows)]
+                if let Some(ref mut target) = xbox_target {
+                    let mut xs = xbox_thread.lock().unwrap();
+                    if xs.active {
+                        if let Some(lp) = xs.last_pkt {
+                            if lp.elapsed() > Duration::from_millis(80) {
+                                xs.target_rx = 0.0;
+                                xs.target_ry = 0.0;
+                            }
+                        }
+                        // Smooth EMA interpolation eliminates choppy 0->20000->0 jumps
+                        xs.smooth_rx += (xs.target_rx - xs.smooth_rx) * 0.28;
+                        xs.smooth_ry += (xs.target_ry - xs.smooth_ry) * 0.28;
+                        if xs.smooth_rx.abs() < 40.0 && xs.target_rx == 0.0 { xs.smooth_rx = 0.0; }
+                        if xs.smooth_ry.abs() < 40.0 && xs.target_ry == 0.0 { xs.smooth_ry = 0.0; }
+
+                        let gp = XGamepad {
+                            buttons: XButtons(xs.buttons),
+                            left_trigger: xs.lt,
+                            right_trigger: xs.rt,
+                            thumb_lx: xs.lx,
+                            thumb_ly: xs.ly,
+                            thumb_rx: xs.smooth_rx.clamp(-32767.0, 32767.0) as i16,
+                            thumb_ry: xs.smooth_ry.clamp(-32767.0, 32767.0) as i16,
+                        };
+                        let _ = target.update(&gp);
+                    }
+                }
             }
 
             let now = Instant::now();
@@ -357,34 +409,33 @@ fn main() {
             } else {
                 u32::from_le_bytes([buf[9], buf[10], buf[11], buf[12]])
             };
-            #[cfg(windows)]
-            if let Some(ref mut target) = xbox_target {
-                let mut xmask: u16 = 0;
-                if (btns & (1 << 0)) != 0 { xmask |= 0x1000; }  // A
-                if (btns & (1 << 1)) != 0 { xmask |= 0x2000; }  // B
-                if (btns & (1 << 2)) != 0 { xmask |= 0x4000; }  // X
-                if (btns & (1 << 3)) != 0 { xmask |= 0x8000; }  // Y
-                if (btns & (1 << 4)) != 0 { xmask |= 0x0100; }  // LB
-                if (btns & (1 << 5)) != 0 { xmask |= 0x0200; }  // RB
-                if (btns & (1 << 8)) != 0 { xmask |= 0x0020; }  // BACK
-                if (btns & (1 << 9)) != 0 { xmask |= 0x0010; }  // START
-                if (btns & (1 << 10)) != 0 { xmask |= 0x0001; } // UP
-                if (btns & (1 << 11)) != 0 { xmask |= 0x0002; } // DOWN
-                if (btns & (1 << 12)) != 0 { xmask |= 0x0004; } // LEFT
-                if (btns & (1 << 13)) != 0 { xmask |= 0x0008; } // RIGHT
-                if (btns & (1 << 14)) != 0 { xmask |= 0x0040; } // L3
-                if (btns & (1 << 15)) != 0 { xmask |= 0x0080; } // R3
+            let mut xmask: u16 = 0;
+            if (btns & (1 << 0)) != 0 { xmask |= 0x1000; }  // A
+            if (btns & (1 << 1)) != 0 { xmask |= 0x2000; }  // B
+            if (btns & (1 << 2)) != 0 { xmask |= 0x4000; }  // X
+            if (btns & (1 << 3)) != 0 { xmask |= 0x8000; }  // Y
+            if (btns & (1 << 4)) != 0 { xmask |= 0x0100; }  // LB
+            if (btns & (1 << 5)) != 0 { xmask |= 0x0200; }  // RB
+            if (btns & (1 << 8)) != 0 { xmask |= 0x0020; }  // BACK
+            if (btns & (1 << 9)) != 0 { xmask |= 0x0010; }  // START
+            if (btns & (1 << 10)) != 0 { xmask |= 0x0001; } // UP
+            if (btns & (1 << 11)) != 0 { xmask |= 0x0002; } // DOWN
+            if (btns & (1 << 12)) != 0 { xmask |= 0x0004; } // LEFT
+            if (btns & (1 << 13)) != 0 { xmask |= 0x0008; } // RIGHT
+            if (btns & (1 << 14)) != 0 { xmask |= 0x0040; } // L3
+            if (btns & (1 << 15)) != 0 { xmask |= 0x0080; } // R3
 
-                let gp = XGamepad {
-                    buttons: XButtons(xmask),
-                    left_trigger: if (btns & (1 << 6)) != 0 { 255 } else { 0 },
-                    right_trigger: if (btns & (1 << 7)) != 0 { 255 } else { 0 },
-                    thumb_lx: lx_raw,
-                    thumb_ly: ly_raw.saturating_neg(),
-                    thumb_rx: gx_raw,
-                    thumb_ry: gy_raw.saturating_neg(),
-                };
-                let _ = target.update(&gp);
+            {
+                let mut xs = xbox_state.lock().unwrap();
+                xs.active = true;
+                xs.buttons = xmask;
+                xs.lt = if (btns & (1 << 6)) != 0 { 255 } else { 0 };
+                xs.rt = if (btns & (1 << 7)) != 0 { 255 } else { 0 };
+                xs.lx = lx_raw;
+                xs.ly = ly_raw.saturating_neg();
+                xs.target_rx = gx_raw as f64;
+                xs.target_ry = gy_raw.saturating_neg() as f64;
+                xs.last_pkt = Some(Instant::now());
             }
             pkt_count += 1;
             if last_log.elapsed() >= Duration::from_secs(2) {
